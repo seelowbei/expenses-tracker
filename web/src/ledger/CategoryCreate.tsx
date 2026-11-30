@@ -5,7 +5,7 @@ import { editorButton, editorControl } from "./EntryFields";
 
 export function CategoryCreate({ onCreate, onSessionExpired }: {
   onCreate: (name: string) => Promise<boolean>;
-  onSessionExpired: () => void;
+  onSessionExpired: (error: ApiError) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -22,7 +22,7 @@ export function CategoryCreate({ onCreate, onSessionExpired }: {
     try {
       if (await onCreate(name.trim())) close();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) onSessionExpired();
+      if (e instanceof ApiError && e.status === 401) onSessionExpired(e);
       else setError(e instanceof ApiError && e.code === "category_exists"
         ? "A category with this name or a similar name already exists."
         : e instanceof ApiError && e.code === "invalid_body"

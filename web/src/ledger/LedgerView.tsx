@@ -1,11 +1,13 @@
 import type { LedgerDetail } from "../../../worker/src/contracts/ledger";
 import { EntryEditor } from "./EntryEditor";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, exportLedgerCsv, listCategories, listLedger, type LedgerSummary } from "../api";
 import { EntryDetail } from "./EntryDetail";
 import { formatMoney, localDate, localMonth, monthLabel, monthRange, presetRange, rangeLabel, shiftMonth, type RangePreset } from "./format";
 import { ChevronIcon, DownloadIcon, RefreshIcon } from "./icons";
+import { clearSession } from "../query-client";
+import { isSignedOut } from "../session-notice";
 import { SelectControl } from "./SelectControl";
 import { summarizeTotals } from "./totals";
 
@@ -22,6 +24,7 @@ const swatch = (id: string) => SWATCHES[[...id].reduce((h, c) => (h * 31 + c.cha
 const share = (part: bigint, total: bigint) => (part > 0n && total > 0n ? Math.min(100, Number((part * 1000n) / total) / 10) : 0);
 
 export function LedgerView({ account, onReviewed }: { account: string; onReviewed: () => void }) {
+  const qc = useQueryClient();
   const [editing, setEditing] = useState<LedgerDetail | null>(null);
   const [notice, setNotice] = useState("");
   const [preset, setPreset] = useState<RangePreset>("month");
@@ -55,6 +58,7 @@ export function LedgerView({ account, onReviewed }: { account: string; onReviewe
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (e) {
+      if (isSignedOut(e)) { clearSession(qc, e); return; }
       const code = e instanceof ApiError ? e.code : "";
       setExportError(code === "export_too_large" ? "Too many entries to export at once. Choose a shorter range or one category."
         : code === "invalid_filters" ? "Choose a valid date range covering no more than 12 calendar months."

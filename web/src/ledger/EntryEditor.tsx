@@ -140,7 +140,7 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
       }
     } catch (e) {
       if (!active.current) return;
-      if (e instanceof ApiError && e.status === 401) clearSession(qc);
+      if (e instanceof ApiError && e.status === 401) clearSession(qc, e);
       else if (afterDelete && base && e instanceof ApiError && e.status === 404) await finishRemoval(base, false);
       else setMessage("Couldn't reload the saved state. Your draft is retained. Try loading it again.");
     } finally { if (active.current) setBusy(false); }
@@ -156,7 +156,7 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
       if (active.current) await finishRemoval(base, true);
     } catch (e) {
       if (!active.current) return;
-      if (e instanceof ApiError && e.status === 401) { clearSession(qc); return; }
+      if (e instanceof ApiError && e.status === 401) { clearSession(qc, e); return; }
       setConfirmDelete(false);
       setCheckingDelete(true);
       setMustReload(true);
@@ -185,7 +185,7 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
       if (await syncReviewedEntry(qc, account, saved) && active.current) onSaved();
     } catch (e) {
       if (!active.current) return;
-      if (e instanceof ApiError && e.status === 401) { clearSession(qc); return; }
+      if (e instanceof ApiError && e.status === 401) { clearSession(qc, e); return; }
       const uncertain = !(e instanceof ApiError) || e.status >= 500 || e.status === 409;
       setMessage(e instanceof ApiError && e.code === "entry_changed" ? "This entry changed in another tab. Compare the latest saved values below; your draft is retained."
         : e instanceof ApiError && e.code === "receipt_busy" ? "This receipt is still processing. Your draft is retained. Load it again when processing finishes."
@@ -263,7 +263,7 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
           <fieldset disabled={busy || confirmDelete || categories.isPending || categories.isError} className="space-y-4">
             <legend className="sr-only">Expense fields</legend>
             <EntryFields form={form} errors={errors} categories={categories.data ?? []}
-              categoryAction={<CategoryCreate onCreate={addCategory} onSessionExpired={() => clearSession(qc)} />} setForm={(next) => {
+              categoryAction={<CategoryCreate onCreate={addCategory} onSessionExpired={(error) => clearSession(qc, error)} />} setForm={(next) => {
               if (next.currency !== form.currency) setCurrencyConfirmed(false);
               setForm(next);
             }} />

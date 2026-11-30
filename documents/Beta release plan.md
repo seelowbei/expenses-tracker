@@ -89,7 +89,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B1.2 | Owner and block checks at sign-in, on requests, in queue and cron | B0.3 | Done |
 | B1.3 | Atomic 50-user cap | B0.3 | Done |
 | B1.4 | Revoke Google access when a sign-in is refused | B0.3 | Done |
-| B1.5 | Messages for a full beta and blocked accounts | B0.3 | To do |
+| B1.5 | Messages for a full beta and blocked accounts | B0.3 | Done |
 | B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | To do |
 | B2.2 | 5 slots a day on uploads, owner unlimited | B1.1 | To do |
 | B2.3 | 3 manual retries per receipt, each using a slot | B1.1 | To do |
@@ -129,7 +129,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [x] **B1.4** Google revoke helper, called when a new sign-in is refused. The token goes in the POST body and is never logged.
   *(you)* Finish B0.4 before this reaches staging. Until then both environments share one Google project, so refusing someone on staging would also end their production Drive access. After B0.4 the same still holds between staging and local.
   *Done when:* a refused sign-in revokes, and a revoke failure still shows the refusal.
-- [ ] **B1.5** SPA messages for `signup_full` and blocked accounts, on page load as well as during uploads. Today `getMe` turns every 401 into a plain sign-out.
+- [x] **B1.5** SPA messages for `signup_full` and blocked accounts, on page load as well as during uploads. Today `getMe` turns every 401 into a plain sign-out.
 
 ### B2 — Daily allowance (after B1.1)
 
