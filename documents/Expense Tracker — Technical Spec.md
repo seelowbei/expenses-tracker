@@ -342,7 +342,7 @@ Emails match case-insensitively against the Google-verified address stored at th
 
 Addresses are trimmed and lowercased for ASCII letters only, both when stored and when compared, so a non-ASCII look-alike never matches.
 
-Every refused new sign-in revokes the Google grant it just received, best effort. The token goes in the POST body and is never logged.
+A new sign-in refused with `signup_full` or `account_blocked` revokes the Google grant it just received, best effort and with a short timeout; other sign-in failures do not. The token goes in the POST body and is never logged. An account that already has a row is never revoked this way, because revoking ends the user's grant for the whole Google Cloud project.
 
 **Daily allowance.** Each accepted upload (file in Drive, receipt `queued`) and each manual retry uses one slot. Slots reset at 00:00 Singapore time (UTC+8). Failed uploads, duplicates, queue redeliveries and quota parking use none. Deleting an entry restores none. A receipt can be retried manually 3 times, including re-uploads after `drive_file_missing`. The owner has no daily limit, but the 3-retry cap applies.
 

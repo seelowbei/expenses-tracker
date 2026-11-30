@@ -13,7 +13,7 @@ import { DriveError, driveApi } from "../drive/client";
 import { log } from "../lib/log";
 import { accessPolicy } from "./access-policy";
 import { encryptToken, signValue, verifySignedValue } from "./crypto";
-import { authorizationUrl, DRIVE_FILE_SCOPE, exchangeCode, GoogleAuthError, newAuthRequest } from "./google";
+import { authorizationUrl, DRIVE_FILE_SCOPE, exchangeCode, GoogleAuthError, newAuthRequest, revokeToken } from "./google";
 import { checkOrigin } from "./middleware";
 import { clearSessionCookie, createSession, deleteUserSessions, readSessionCookie, setSessionCookie, validateSession } from "./session";
 
@@ -75,9 +75,18 @@ authRoutes.get("/google/callback", async (c) => {
   const email = normalizeEmail(result.claims.email);
   const policy = accessPolicy(c.env);
   const existing = await db.select().from(users).where(eq(users.googleSub, result.claims.sub)).get();
+  /** Refuses a sign-in that has no account: the grant it has just received is handed back, best effort. */
+  const refuseNew = async (code: string) => {
+    // Read again: a parallel sign-in may have registered this Google account, and revoking would disconnect it.
+    const registered = await db.select({ id: users.id }).from(users).where(eq(users.googleSub, result.claims.sub)).get();
+    if (!registered) log("grant_revoked", { code, revoked: await revokeToken(cfg, result.refreshToken ?? result.accessToken) });
+    return fail(code);
+  };
+
   // The stored address is checked too: changing the Google address must not lift a block.
   if (policy.isBlocked(email) || (existing && policy.isBlocked(existing.email))) {
-    if (existing) await deleteUserSessions(db, existing.id);
+    if (!existing) return refuseNew("account_blocked");
+    await deleteUserSessions(db, existing.id);
     return fail("account_blocked");
   }
 
@@ -104,7 +113,7 @@ authRoutes.get("/google/callback", async (c) => {
       { id: crypto.randomUUID(), googleSub: result.claims.sub, email, name, defaultCurrency: c.env.DEFAULT_CURRENCY || "SGD", refreshTokenEnc, createdAt: nowIso() },
       policy.signupCap(email),
     );
-    if (!user) return fail("signup_full");
+    if (!user) return refuseNew("signup_full");
   }
 
   cacheAccessToken(user.id, result.accessToken, result.expiresIn);

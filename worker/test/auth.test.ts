@@ -1,14 +1,15 @@
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptToken } from "../src/auth/crypto";
 import { normalizeEmail } from "../src/config/beta";
+import { revokeToken } from "../src/auth/google";
 import { STATE_COOKIE } from "../src/auth/routes";
 import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/session";
 import { sessions, users } from "../src/db/schema";
 import type { Bindings } from "../src/env";
 import { clearAccessTokenCache } from "../src/drive/access";
-import { ALL_SCOPES, cookieValue, d1WithHook, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, seedUser, setCookies, TOKEN_URL, tokenResponse } from "./helpers";
+import { ALL_SCOPES, cookieValue, d1WithHook, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, REVOKE_URL, seedUser, setCookies, TOKEN_URL, tokenResponse } from "./helpers";
 
 beforeEach(() => clearAccessTokenCache());
 
@@ -448,5 +449,101 @@ describe("user cap", () => {
     const { res } = await signIn(google, "/auth/google", { DB });
     expect(res.headers.get("Location")).toBe("/?error=auth_expired");
     expect(await userCount()).toBe(0);
+  });
+});
+
+describe("revokeToken", () => {
+  const SECRET = "1//secret+token/with=chars&more";
+  const hang = (req: Request) => new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason)));
+
+  it("posts the token in a form body, with nothing in the URL or headers", async () => {
+    const google = fakeGoogle({ [REVOKE_URL]: () => new Response(null, { status: 200 }) });
+    expect(await revokeToken(google, SECRET)).toBe(true);
+    const [call, ...more] = google.calls;
+    expect(more).toEqual([]);
+    expect(call!.url.href).toBe("https://oauth2.googleapis.com/revoke");
+    expect(call!.headers.get("Content-Type")).toMatch(/^application\/x-www-form-urlencoded/);
+    expect([...new URLSearchParams(call!.body)]).toEqual([["token", SECRET]]);
+    expect(JSON.stringify([...call!.headers])).not.toContain("secret");
+  });
+
+  it.each([
+    ["an error status", () => json({ error: "invalid_token" }, 400)],
+    ["a server error", () => new Response("busy", { status: 503 })],
+    ["a redirect", () => new Response(null, { status: 307, headers: { Location: "https://evil.example/" } })],
+    ["a network failure", () => { throw new Error(`network ${SECRET}`); }],
+  ])("reports failure on %s without throwing", async (_, handler) => {
+    const google = fakeGoogle({ [REVOKE_URL]: handler });
+    expect(await revokeToken(google, SECRET)).toBe(false);
+    expect(google.calls).toHaveLength(1);
+  });
+
+  it("gives up after the timeout", async () => {
+    expect(await revokeToken(fakeGoogle({ [REVOKE_URL]: hang }), SECRET, 20)).toBe(false);
+  });
+
+  describe("on a refused sign-in", () => {
+    afterEach(() => vi.restoreAllMocks());
+    const full = { MAX_USERS: "0" };
+    const blocked = { BLOCKED_EMAILS: "refused@example.com" };
+    const refused = (refreshToken?: string, revoke: (req: Request) => Response | Promise<Response> = () => new Response(null, { status: 200 })) => {
+      const sub = `sub-${crypto.randomUUID()}`;
+      return {
+        sub,
+        google: fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub, email: "refused@example.com", refreshToken }), [REVOKE_URL]: revoke }),
+      };
+    };
+    const revoked = (google: ReturnType<typeof fakeGoogle>) => google.callsTo(REVOKE_URL).map((c) => new URLSearchParams(c.body).get("token"));
+
+    it.each([["signup_full", full], ["account_blocked", blocked]])("revokes the refresh token on %s, logging neither token nor address", async (code, env) => {
+      const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const { google, sub } = refused(SECRET);
+      const { res } = await signIn(google, "/auth/google", env);
+      expect(res.headers.get("Location")).toBe(`/?error=${code}`);
+      expect(revoked(google)).toEqual([SECRET]);
+      expect(google.callsTo(FOLDER_URL)).toEqual([]);
+      const output = logged.mock.calls.flat().join("\n");
+      expect(output).toContain(code);
+      for (const secret of ["secret", `at-${sub}`, "refused@", sub]) expect(output).not.toContain(secret);
+    });
+
+    it("revokes the access token when there is no refresh token", async () => {
+      const { google, sub } = refused();
+      await signIn(google, "/auth/google", blocked);
+      expect(revoked(google)).toEqual([`at-${sub}`]);
+    });
+
+    it.each([["fails", () => new Response("busy", { status: 503 })], ["throws", () => { throw new Error("network"); }], ["hangs", hang]])(
+      "still shows the refusal when the revoke %s", async (_, revoke) => {
+        const { res } = await signIn(refused(SECRET, revoke).google, "/auth/google", full);
+        expect(res.headers.get("Location")).toBe("/?error=signup_full");
+      });
+
+    it("revokes nothing for a blocked account that stays registered", async () => {
+      const seeded = await seedUser({ email: "refused@example.com" });
+      const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: `sub-${seeded.id}`, email: "refused@example.com", refreshToken: SECRET }) });
+      expect((await signIn(google, "/auth/google", blocked)).res.headers.get("Location")).toBe("/?error=account_blocked");
+      expect(revoked(google)).toEqual([]);
+    });
+
+    it("revokes nothing when a parallel sign-in has just registered the account", async () => {
+      const { google, sub } = refused(SECRET);
+      const insert = async () => {
+        await db().insert(users).values({ id: crypto.randomUUID(), googleSub: sub, email: "refused@example.com", createdAt: new Date().toISOString() });
+      };
+      // Runs just before refuseNew's own read of this account.
+      const DB = d1WithHook(/^select "id" from "users"/i, insert);
+      expect((await signIn(google, "/auth/google", { ...full, DB })).res.headers.get("Location")).toBe("/?error=signup_full");
+      expect(revoked(google)).toEqual([]);
+    });
+
+    it("revokes nothing on an accepted sign-in or any other failure", async () => {
+      const { google, sub } = refused(SECRET);
+      google.set(FOLDER_URL, () => json({ id: "folder" }));
+      expect((await signIn(google, "/auth/google", { MAX_USERS: "1000" })).res.headers.get("Location")).toBe("/");
+      google.set(TOKEN_URL, () => tokenResponse({ sub, email: "refused@example.com", scope: "openid email profile", refreshToken: SECRET }));
+      expect((await signIn(google)).res.headers.get("Location")).toBe("/?error=drive_scope_missing");
+      expect(revoked(google)).toEqual([]);
+    });
   });
 });

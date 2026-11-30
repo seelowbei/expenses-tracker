@@ -133,3 +133,26 @@ export async function refreshAccessToken(cfg: GoogleConfig, refreshToken: string
     throw new GoogleAuthError("refresh_failed");
   }
 }
+
+const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
+const REVOKE_TIMEOUT_MS = 3000;
+
+/**
+ * Revokes a refresh or access token at Google; true only when Google confirmed it. Never throws, and gives up
+ * after `timeoutMs`. This ends the user's whole grant for every client of the Google Cloud project, so never
+ * call it for an account that stays registered. The token goes in the body only: URLs end up in logs.
+ */
+export async function revokeToken(cfg: Pick<GoogleConfig, "fetch">, token: string, timeoutMs = REVOKE_TIMEOUT_MS): Promise<boolean> {
+  try {
+    const res = await cfg.fetch(REVOKE_URL, {
+      method: "POST",
+      body: new URLSearchParams({ token }), // sets the form Content-Type
+      redirect: "manual", // never forward the token to another host
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    await res.body?.cancel().catch(() => undefined);
+    return res.status === 200;
+  } catch {
+    return false;
+  }
+}
