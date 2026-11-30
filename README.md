@@ -104,7 +104,7 @@ infrastructure/
    - `https://expenses-staging.cellow.space/auth/google/callback` (dev)
    - `https://expenses.cellow.space/auth/google/callback` (prod)
 
-**GitHub environment secrets** (on both the `staging` and `production` environments): `CLOUDFLARE_API_TOKEN` (the provisioning token below), `CLOUDFLARE_ACCOUNT_ID`, `PULUMI_ACCESS_TOKEN`. `staging` deploys only from `main`; `production` only from `v*` tags and needs a reviewer's approval. Branch protection on `main` requires the `typecheck-and-test` CI check.
+**GitHub environment secrets** (on both the `staging` and `production` environments): `CLOUDFLARE_API_TOKEN` (the provisioning token below), `CLOUDFLARE_ACCOUNT_ID`, `PULUMI_ACCESS_TOKEN`. `staging` deploys only from `main`; `production` only from `v*` tags and needs a reviewer's approval. Branch protection on `main` applies to admins too and requires a pull request (no approvals needed), the `typecheck-and-test` CI check, a branch up to date with `main`, and signed commits. Force pushes and deletion are off. A ruleset on `v*` tags restricts creating, updating and deleting them and requires signatures.
 
 ### Cloudflare tokens
 

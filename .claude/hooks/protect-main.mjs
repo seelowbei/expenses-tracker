@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // PreToolUse hook: deny agent `git push` that would update `main`.
 // Shared by Claude Code (.claude/settings.json) and Codex (.codex/hooks.json).
-// GitHub branch protection isn't available on this plan, and every push to main
-// deploys to staging, so agents must push a feature branch and open a PR.
+// Every push to main deploys to staging, so agents must push a feature branch and
+// open a PR. GitHub branch protection enforces this too; the hook stops it earlier.
 //
 // A push is blocked when it names main as a destination (`main`, `HEAD:main`,
 // `refs/heads/main`, `+x:main`, `:main`), uses `--all` / `--mirror`, or has no

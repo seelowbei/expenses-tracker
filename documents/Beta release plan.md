@@ -82,7 +82,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
 | B0.1 | Decide D1–D5 | – | Done |
-| B0.2 (you) | Confirm the branch protection settings on `main` | – | To do |
+| B0.2 | Confirm the branch protection settings on `main` | – | Done |
 | B0.3 | Update the spec and `AGENTS.md` | – | Done |
 | B0.4 (you) | Create the staging Google project; switch staging and local to it | – | To do |
 | B1.1 | Owner, block list, user cap and daily limit settings | B0.3 | To do |
@@ -112,7 +112,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 ### B0 — Foundations
 
 - [x] **B0.1** Decide D1–D5.
-- [ ] **B0.2** *(you)* Confirm the branch protection settings on `main`. The README says the `typecheck-and-test` check is required; `AGENTS.md` says branch protection isn't available on this plan. Correct whichever is wrong.
+- [x] **B0.2** Confirm the branch protection settings on `main`. Checked through the GitHub API on Nov 30, 2026: protected, as the README said. `AGENTS.md` and the hook comment are corrected.
 - [x] **B0.3** Update the spec and `AGENTS.md`: two projects, public production, owner, cap, allowance, retries, deletion. Design details live in the spec's "Public beta" section.
 - [ ] **B0.4** *(you)* Create the staging Google Cloud project: Drive API, consent screen in Testing with the owner and testers, an OAuth client with the staging and localhost redirect URIs. Set the new client id and secret on the staging stack and locally, redeploy, then remove the staging and localhost URIs from the production project.
   *Done when:* a tester can sign in and upload on staging, and Google stops an account not on its list.
