@@ -30,6 +30,40 @@ const isSecretPath = (p) => {
 const commandText = (c) =>
   Array.isArray(c) ? c.join(" ") : typeof c === "string" ? c : "";
 
+// A narrow shell grammar for standalone rg file listings. Reject expansions,
+// redirections, command separators and unknown options rather than exempting
+// text that could actually be executed or interpreted as a file argument.
+const RG_WORD = String.raw`(?:[\w./=!-]|'[\w./!*?, -]*'|"[\w./!*?, -]*")+`;
+const RG_COMMAND = new RegExp(`^[ \\t]*${RG_WORD}(?:[ \\t]+${RG_WORD})*[ \\t]*$`);
+
+function withoutListingExclusions(cmd) {
+  if (!RG_COMMAND.test(cmd)) return cmd;
+  const words = cmd.match(new RegExp(RG_WORD, "g")).map((word) => word.replace(/['"]/g, ""));
+  if (words[0] !== "rg") return cmd;
+  const checked = [];
+  let listing = false;
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i];
+    if (word === "--files") {
+      listing = true;
+    } else if (word === "--hidden") {
+      continue;
+    } else if (word === "-g" || word === "--glob" || word === "--iglob") {
+      const glob = words[++i];
+      if (!glob) return cmd;
+      if (!glob.startsWith("!")) checked.push(glob);
+    } else if (word.startsWith("--glob=") || word.startsWith("--iglob=")) {
+      const glob = word.slice(word.indexOf("=") + 1);
+      if (!glob.startsWith("!")) checked.push(glob);
+    } else if (word.startsWith("-")) {
+      return cmd;
+    } else {
+      checked.push(word);
+    }
+  }
+  return listing ? checked.join("\n") : cmd;
+}
+
 function check(tool, input) {
   switch (tool) {
     case "Read":
@@ -53,7 +87,7 @@ function check(tool, input) {
       return null;
     }
     case "Bash": {
-      const cmd = commandText(input.command);
+      const cmd = withoutListingExclusions(commandText(input.command));
       for (const m of cmd.matchAll(SECRET_IN_SHELL)) {
         if (!isTemplate(m[1])) return m[1];
       }
