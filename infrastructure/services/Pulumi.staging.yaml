@@ -25,3 +25,7 @@ config:
     secure: AAABANW6YNA/j4jRRqK6nGf3b9WcyPKmSnGrrhjtlJj6VuzMgGQ7YwWofBVf1rDtn9PsdjNERJ/ocRpUCXh9SA1UG12vMZzXD7oO2Q==
   expense-services:sessionSecret:
     secure: AAABAE+QElCQq+1Q2Nwvr4/tEvNFlQw4Yrnl3KgYE5Ux+/XxgAGyGW20xSf18MoMZPGkPfKXCs/S5XIwJRxAV5kHQAJiWpDRFTi4cA==
+  expense-services:ownerEmail:
+    secure: AAABAMVoTsK9v4DUpte/DzBckg/fffbRKHRvQ+ocrNYZoui3WY31gboaqZtJIFSenyqc
+  expense-services:maxUsers: "5"
+  expense-services:dailyUploadLimit: "5"
