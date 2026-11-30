@@ -81,7 +81,7 @@ Run typecheck and the relevant tests before calling a change done.
 - OAuth scopes are exactly `openid email profile https://www.googleapis.com/auth/drive.file`. Never request full `drive`.
 - Refresh tokens: AES-GCM, random 12-byte IV, stored as `v1:<iv>:<ciphertext>`, key `TOKEN_ENC_KEY`. Access tokens cached in memory only.
 - Session cookie `__Host-session`: random 32-byte token, `HttpOnly; Secure; SameSite=Lax; Path=/`, no Domain; only its SHA-256 is stored. Keep the `__Host-` prefix on auth cookies.
-- Sign-in is limited only by Google consent screens in Testing mode; there is no app-side allow-list, so don't add one. Staging and local use their own Google project, which stays in Testing: never suggest publishing it. Production's is published only at beta task B5.5, after the user cap and block list are live and B0.4 is done.
+- Sign-in is limited by Google consent screens in Testing mode, plus the app's user cap (`MAX_USERS`) and block list (`BLOCKED_EMAILS`), all checked through `src/auth/access-policy.ts`. There is no app-side allow-list, so don't add one. Staging and local use their own Google project, which stays in Testing: never suggest publishing it. Production's is published only at beta task B5.5, after the user cap and block list are live and B0.4 is done.
 - The owner, block list, user cap and daily limit come from config (spec, "Public beta"). Never hardcode or commit an email address: the repository is public.
 - Uploads: allow-list `image/jpeg`, `image/png`, `application/pdf` with magic-byte checks; 10 MB max; server-generated file names.
 - `invalid_grant` / Drive 401 → `drive_status='disconnected'`, delete the user's sessions, keep ledger data.
