@@ -17,9 +17,17 @@ TOKEN_ENC_KEY=
 # 32 random bytes, base64: openssl rand -base64 32. Signs the OAuth state cookie.  [sessionSecret]
 SESSION_SECRET=
 
+# Public beta, both optional. Never commit a real address.
+# One address with no daily upload limit; a list or malformed value means nobody.  [ownerEmail]
+OWNER_EMAIL=
+# Comma-separated accounts to refuse, e.g. first@example.com,second@example.com  [blockedEmails]
+BLOCKED_EMAILS=
+
 # Non-secret vars come from wrangler.jsonc "vars" (APP_ORIGIN, DEFAULT_CURRENCY, DEV_ROUTES,
-# DRIVE_FOLDER_NAME).
+# DRIVE_FOLDER_NAME, MAX_USERS [maxUsers], DAILY_UPLOAD_LIMIT [dailyUploadLimit]).
 # Uncomment to override locally:
 # APP_ORIGIN=http://localhost:8787
 # DEFAULT_CURRENCY=SGD
 # DRIVE_FOLDER_NAME=Expense Receipts (local)
+# MAX_USERS=50
+# DAILY_UPLOAD_LIMIT=5
