@@ -84,7 +84,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B0.1 | Decide D1–D5 | – | Done |
 | B0.2 | Confirm the branch protection settings on `main` | – | Done |
 | B0.3 | Update the spec and `AGENTS.md` | – | Done |
-| B0.4 (you) | Create the staging Google project; switch staging and local to it | – | To do |
+| B0.4 (you) | Create the staging Google project; switch staging and local to it | – | Done |
 | B1.1 | Owner, block list, user cap and daily limit settings | B0.3 | Done |
 | B1.2 | Owner and block checks at sign-in, on requests, in queue and cron | B0.3 | Done |
 | B1.3 | Atomic 50-user cap | B0.3 | Done |
@@ -114,7 +114,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [x] **B0.1** Decide D1–D5.
 - [x] **B0.2** Confirm the branch protection settings on `main`. Checked through the GitHub API on Nov 30, 2026: protected, as the README said. `AGENTS.md` and the hook comment are corrected.
 - [x] **B0.3** Update the spec and `AGENTS.md`: two projects, public production, owner, cap, allowance, retries, deletion. Design details live in the spec's "Public beta" section.
-- [ ] **B0.4** *(you)* Create the staging Google Cloud project: Drive API, consent screen in Testing with the owner and testers, an OAuth client with the staging and localhost redirect URIs. Set the new client id and secret on the staging stack and locally, redeploy, then remove the staging and localhost URIs from the production project.
+- [x] **B0.4** *(you)* Create the staging Google Cloud project: Drive API, consent screen in Testing with the owner and testers, an OAuth client with the staging and localhost redirect URIs. Set the new client id and secret on the staging stack and locally, redeploy, then remove the staging and localhost URIs from the production project.
   *Done when:* a tester can sign in and upload on staging, and Google stops an account not on its list.
 
 ### B1 — Accounts (after B0.3)
@@ -127,7 +127,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [x] **B1.3** Atomic 50-user cap.
   *Done when:* tests cover 49→50, 50→refused, two concurrent sign-ins for the last place, existing user when full, owner when full, `MAX_USERS=0`.
 - [x] **B1.4** Google revoke helper, called when a new sign-in is refused. The token goes in the POST body and is never logged.
-  *(you)* Finish B0.4 before this reaches staging. Until then both environments share one Google project, so refusing someone on staging would also end their production Drive access. After B0.4 the same still holds between staging and local.
+  Revoking ends the grant for the whole Google project. Since B0.4 that no longer reaches production, but staging and local share a project: refusing someone on one also ends their Drive access on the other.
   *Done when:* a refused sign-in revokes, and a revoke failure still shows the refusal.
 - [x] **B1.5** SPA messages for `signup_full` and blocked accounts, on page load as well as during uploads. Today `getMe` turns every 401 into a plain sign-out.
 
