@@ -478,6 +478,12 @@ describe("revokeToken", () => {
     expect(google.calls).toHaveLength(1);
   });
 
+  it("does not let fetch follow a redirect, which would resend the token elsewhere", async () => {
+    const inits: (RequestInit | undefined)[] = [];
+    await revokeToken({ fetch: async (_, init) => { inits.push(init); return new Response(null, { status: 200 }); } }, SECRET);
+    expect(inits.map((i) => i?.redirect)).toEqual(["manual"]);
+  });
+
   it("gives up after the timeout", async () => {
     expect(await revokeToken(fakeGoogle({ [REVOKE_URL]: hang }), SECRET, 20)).toBe(false);
   });
