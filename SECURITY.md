@@ -1,6 +1,6 @@
 # Security policy
 
-This is a personal project run for two users. There is no bug bounty.
+This is a personal project, preparing for a small public beta. There is no bug bounty.
 
 ## Reporting a vulnerability
 

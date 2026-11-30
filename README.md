@@ -1,6 +1,6 @@
 # Expense Tracker
 
-Personal expense tracker for two users. Sign in with Google, upload a receipt (photo or PDF), and an AI agent extracts merchant, date, total, tax, currency and line items, picks a category, and records the expense in a per-category ledger. The original file is saved to `Expense Receipts/` in the user's own Google Drive.
+Expense tracker, built for two users and being prepared for a public beta capped at 50 ([plan](./documents/Beta%20release%20plan.md)). Sign in with Google, upload a receipt (photo or PDF), and an AI agent extracts merchant, date, total, tax, currency and line items, picks a category, and records the expense in a per-category ledger. The original file is saved to `Expense Receipts/` in the user's own Google Drive.
 
 The whole stack runs on the **Cloudflare Workers Free plan** ($0/month target).
 
@@ -16,7 +16,7 @@ The whole stack runs on the **Cloudflare Workers Free plan** ($0/month target).
 | M2 — Auth + Drive | Google sign-in, encrypted refresh tokens, Drive folder, upload | Done ([plan](./documents/M2%20plan.md)) |
 | M3 — Pipeline | Queue consumer, Zod validation, ledger writes, `ai_usage`, retries, quota parking (daily cron), status polling | Done; verified on staging ([plan](./documents/M3%20plan.md)) |
 | M4 — Ledger UI | Category/month views, review & edit, categories, delete | Done; verified on staging ([plan](./documents/M4%20plan.md)) |
-| **M5 — Hardening & prod** | CI/CD, prod env, limit banners, privacy policy, OAuth consent published | Next |
+| **M5 — Hardening & prod** | CI/CD, prod env, limit banners, privacy policy, [public beta](./documents/Beta%20release%20plan.md) | Next |
 
 ## Stack
 
@@ -98,8 +98,8 @@ infrastructure/
 
 **Google Cloud**
 
-1. Configure the OAuth consent screen (External). Scopes: `openid`, `email`, `profile`, `https://www.googleapis.com/auth/drive.file`. Add both accounts as test users and keep the app in **Testing** mode: the test-user list is what limits who can sign in. Testing mode expires refresh tokens after 7 days, so expect a weekly Drive reconnect.
-2. Create two OAuth Web clients (dev, prod) with redirect URIs:
+1. Create two projects: one for production, one for staging and local. In each, enable the Drive API and configure the OAuth consent screen (External) with scopes `openid`, `email`, `profile`, `https://www.googleapis.com/auth/drive.file`. Keep staging's in **Testing** for good: its test-user list is what limits who can sign in, and refresh tokens expire after 7 days, so testers reconnect weekly. Keep production's in Testing too until the [beta plan](./documents/Beta%20release%20plan.md) reaches B5.5.
+2. Create one OAuth Web client per project (dev = staging and local, prod) with redirect URIs:
    - `http://localhost:8787/auth/google/callback` (dev)
    - `https://expenses-staging.cellow.space/auth/google/callback` (dev)
    - `https://expenses.cellow.space/auth/google/callback` (prod)
