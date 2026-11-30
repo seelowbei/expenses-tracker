@@ -84,7 +84,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B0.1 | Decide D1–D5 | – | Done |
 | B0.2 | Confirm the branch protection settings on `main` | – | Done |
 | B0.3 | Update the spec and `AGENTS.md` | – | Done |
-| B0.4 (you) | Create the staging Google project; switch staging and local to it | – | To do |
+| B0.4 (you) | Create the staging Google project; switch staging and local to it | – | Done |
 | B1.1 | Owner, block list, user cap and daily limit settings | B0.3 | To do |
 | B1.2 | Owner and block checks at sign-in, on requests, in queue and cron | B0.3 | To do |
 | B1.3 | Atomic 50-user cap | B0.3 | To do |
@@ -114,7 +114,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [x] **B0.1** Decide D1–D5.
 - [x] **B0.2** Confirm the branch protection settings on `main`. Checked through the GitHub API on Nov 30, 2026: protected, as the README said. `AGENTS.md` and the hook comment are corrected.
 - [x] **B0.3** Update the spec and `AGENTS.md`: two projects, public production, owner, cap, allowance, retries, deletion. Design details live in the spec's "Public beta" section.
-- [ ] **B0.4** *(you)* Create the staging Google Cloud project: Drive API, consent screen in Testing with the owner and testers, an OAuth client with the staging and localhost redirect URIs. Set the new client id and secret on the staging stack and locally, redeploy, then remove the staging and localhost URIs from the production project.
+- [x] **B0.4** *(you)* Create the staging Google Cloud project: Drive API, consent screen in Testing with the owner and testers, an OAuth client with the staging and localhost redirect URIs. Set the new client id and secret on the staging stack and locally, redeploy, then remove the staging and localhost URIs from the production project.
   *Done when:* a tester can sign in and upload on staging, and Google stops an account not on its list.
 
 ### B1 — Accounts (after B0.3)

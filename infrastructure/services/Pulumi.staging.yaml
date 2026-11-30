@@ -13,9 +13,9 @@ config:
   expense-services:customDomain: expenses-staging.cellow.space
   expense-services:zoneName: cellow.space
   expense-services:googleClientId:
-    secure: AAABAIQE0ZStlDjS9uZfjrKSyb97uEkUYFgUuO0sgOevmcaVQ6mrGW5ZZ9NZPJNhV4GpEr1hmdZfeoI97VcLEZgfEq++ew7nuGWCgllQsPT+O/BAs1CutCwuKmEF1x0RUVUHGq7agdA=
+    secure: AAABAATjSv1r0yELlHaCHRS7uTuIZCK4FQvgwRKsNw9AZZSaFzfaAO6npGLbPS6Xi2znS1Ij1M7m7zb22dyrtSzzXIlYGmQ88xwzbpSF8mo+9VOh87rN6593XHhNpnbPSQ4QREzB1yg=
   expense-services:googleClientSecret:
-    secure: AAABANu+B8FN2TSDHIvci5CE0qvSZkN77gv0NKSyIM3ja7+R74u60yDHHn43T7+9rkw2Oab9//MqvtxZ+zA58XMZ2w==
+    secure: AAABAFxhazDTsYIsyqneY8MZSUc0dd29L+OoF3gmPE+UydwVd4AALh5rlBFMjwVUV0332FWL2EvBm1mm5SrO8LwJAA==
   expense-services:tokenEncKey:
     secure: AAABANW6YNA/j4jRRqK6nGf3b9WcyPKmSnGrrhjtlJj6VuzMgGQ7YwWofBVf1rDtn9PsdjNERJ/ocRpUCXh9SA1UG12vMZzXD7oO2Q==
   expense-services:sessionSecret:

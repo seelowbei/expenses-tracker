@@ -81,7 +81,7 @@ Run typecheck and the relevant tests before calling a change done.
 - OAuth scopes are exactly `openid email profile https://www.googleapis.com/auth/drive.file`. Never request full `drive`.
 - Refresh tokens: AES-GCM, random 12-byte IV, stored as `v1:<iv>:<ciphertext>`, key `TOKEN_ENC_KEY`. Access tokens cached in memory only.
 - Session cookie `__Host-session`: random 32-byte token, `HttpOnly; Secure; SameSite=Lax; Path=/`, no Domain; only its SHA-256 is stored. Keep the `__Host-` prefix on auth cookies.
-- Sign-in is limited only by Google consent screens in Testing mode; there is no app-side allow-list, so don't add one. Staging and local move to their own Google project, which stays in Testing: never suggest publishing it. Production's is published only at beta task B5.5, after the user cap and block list are live and B0.4 is done.
+- Sign-in is limited only by Google consent screens in Testing mode; there is no app-side allow-list, so don't add one. Staging and local use their own Google project, which stays in Testing: never suggest publishing it. Production's is published only at beta task B5.5, after the user cap and block list are live and B0.4 is done.
 - The owner, block list, user cap and daily limit come from config (spec, "Public beta"). Never hardcode or commit an email address: the repository is public.
 - Uploads: allow-list `image/jpeg`, `image/png`, `application/pdf` with magic-byte checks; 10 MB max; server-generated file names.
 - `invalid_grant` / Drive 401 → `drive_status='disconnected'`, delete the user's sessions, keep ledger data.
@@ -116,6 +116,6 @@ Run typecheck and the relevant tests before calling a change done.
 
 ## Spec revisions not yet in code
 
-- **Nov 30, 2026 (public beta, decided):** the spec's "Public beta" section and everything marked "(beta)" are not in code until their task in `documents/Beta release plan.md` is done. Production and staging still share one Google project until B0.4.
+- **Nov 30, 2026 (public beta, decided):** the spec's "Public beta" section and everything marked "(beta)" are not in code until their task in `documents/Beta release plan.md` is done. Staging moved to its own Google project in B0.4.
 - **Nov 10, 2026 (M2, decided):** the resumable upload for files over 5 MB is deferred to M5 (until then `413 file_too_large`).
 - **Nov 10, 2026 (decided), M4 part:** after "invalid LLM JSON twice" the receipt is `needs_review` with `error='invalid_output'` and the parsed fields in `raw_extraction` (done in M3). The pre-filled review form and creating the entry on save (`source='ai_edited'`) are M4 work.
