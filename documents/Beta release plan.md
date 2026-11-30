@@ -1,0 +1,174 @@
+# Public beta release plan (50 users)
+
+Status: planned, Nov 30, 2026. D1–D5 decided. PR #24 (email allow-list) is discarded; this plan starts from `main`. Nothing here is implemented.
+
+## Rules
+
+| Rule | Behaviour |
+| --- | --- |
+| User cap | 50 rows in `users`. Existing users can always sign in. The owner counts, but is never refused |
+| Daily allowance | 5 slots per user per Singapore day. An accepted upload (file saved to Drive, receipt `queued`) and each manual retry use one slot |
+| Reset | 00:00 Singapore time (UTC+8, no DST), stated in the UI. The AI quota resets separately, at 08:00 SGT |
+| Failed upload | Uses no slot |
+| Failed processing | A manual retry uses one slot, at most 3 per receipt, and waits for the next day when none are left. Replaces the original "retry is free" rule. Re-uploading after `drive_file_missing` counts as a retry. Automatic queue retries and quota parking use nothing |
+| Duplicate upload | `409 duplicate_receipt`, uses no slot |
+| Deleted entry | Restores no slot: `usage_events` rows are what get counted, and they stay |
+| Owner | The account matching `OWNER_EMAIL` has no daily limit. The 3-retry cap and Workers AI's daily quota still apply |
+| Account deletion | Removes all D1 data, revokes Google access, keeps Drive files |
+
+## Decisions (Nov 30, 2026)
+
+| # | Question | Decision |
+| --- | --- | --- |
+| D1 | Who can use each environment? | Two Google Cloud projects. Production: In production, open to the public. Staging: stays in Testing, so only the owner and testers on Google's test-user list can sign in. No app-side allow-list |
+| D2 | Does deleting an account free one of the 50 places? | Yes: the cap counts current accounts |
+| D3 | Delete then re-register would reset the 5 uploads. How to stop it? | Block re-registration until the next Singapore midnight, using a keyed hash of the Google subject that is then purged. Disclose it in the privacy policy |
+| D4 | Cap manual retries? | 3 per receipt, and each uses a daily slot |
+| D5 | How is an abusive account or former tester removed? | `BLOCKED_EMAILS` secret, checked at sign-in, on every request and before background work. It survives account deletion |
+
+## Design
+
+**Configuration.** The repository is public, so emails are never committed; the owner's address is set as a secret.
+
+| Binding | Pulumi key | Kind | If unset |
+| --- | --- | --- | --- |
+| `OWNER_EMAIL` | `ownerEmail` | optional secret | Nobody is the owner |
+| `BLOCKED_EMAILS` | `blockedEmails` | optional secret | Nobody blocked |
+| `MAX_USERS` | `maxUsers` | plain text | `0`: no new accounts. Also the kill switch |
+| `DAILY_UPLOAD_LIMIT` | `dailyUploadLimit` | plain text | `0`: no uploads except the owner's |
+
+All new config is optional in Pulumi, so a missing value restricts the app instead of failing a deploy after migrations have run.
+
+Owner matching is case-insensitive against the Google-verified email stored at the last sign-in. It is decided on the server, never from request input.
+
+**User cap.** The callback updates an existing `google_sub`. Otherwise it runs one `INSERT … SELECT … WHERE (SELECT count(*) FROM users) < MAX_USERS … ON CONFLICT`, so two sign-ins cannot both take place 50. No row returned means `signup_full`, with nothing stored and no Drive folder created. By then the user has granted Drive access at Google, so every refusal of a new sign-in also revokes that grant, best effort. (Tested against this schema in SQLite.)
+
+**Daily allowance.** A new `usage_events` table: `id`, `user_id` (cascade), `receipt_id` (set null), `kind` (`upload` or `retry`), `day` (`YYYY-MM-DD`, Singapore), `created_at`. A column on `receipts` is not enough: one receipt can use slots on several days.
+
+- Used = today's events plus in-flight uploads (`uploading`, younger than `STALE_UPLOAD_MS`). A failed or crashed upload writes no event, so it frees its place without cleanup.
+- Upload: the limit (and, for a re-upload, the 3-retry cap) is a condition inside the new-receipt `INSERT … SELECT` and the reclaim `UPDATE`. The event is written in the same batch that sets `queued`, only if that update changed the row. Its kind is `retry` if the receipt already has an `upload` event, otherwise `upload`.
+- Retry: one batch inserts the event if the receipt is `failed`, has under 3 `retry` events and a slot is left, then sets `queued` only if that insert happened. Two clicks use one slot.
+- Conditions sit inside the writes, not in a separate read, so parallel requests cannot exceed the limit.
+- No early check before hashing: at the limit, a duplicate must still get `409`.
+- The owner's events are recorded but not limited.
+- The migration backfills one `upload` event per receipt that has `drive_file_id` or `error = 'drive_file_missing'`, dated `date(created_at, '+8 hours')`.
+- Errors: `429 daily_limit_reached` with `resetsAt`; `409 retry_limit_reached`.
+- Known limit: an upload still running after 2 minutes can land as a sixth.
+
+**Google projects.** Keep the current project for production and create a new one for staging and local. `drive.file` access belongs to the project, so moving production would lose its existing receipt files. Each project has its own OAuth client, consent screen and Drive API setting.
+
+- Staging in Testing lets only its test users authorize, and refresh tokens expire after 7 days, so testers reconnect weekly. Removing a tester from Google's list does not end their sessions: add them to `BLOCKED_EMAILS` too.
+- Google's list is staging's only gate, so its consent screen must never be published. A low `maxUsers` on staging limits the damage if it is.
+- The sign-in page at the staging URL still loads for anyone; nobody else gets past it.
+- Old staging refresh tokens stop working with the new client, and Google may answer with an error other than `invalid_grant`, which today does not disconnect the user. Testers sign out and in again, and their old staging receipt files stop opening.
+- Deleting a staging account no longer affects production. Staging and local still share a project.
+
+**Account deletion.** `DELETE /api/me`, with `Origin` check and body `{ "confirm": "DELETE" }`.
+
+1. Decrypt the refresh token into memory.
+2. One D1 batch: write the D3 hash, delete the user. Foreign keys cascade to sessions, receipts, entries, categories and `ai_usage` (tested in SQLite; confirm in workerd).
+3. Clear the cookie and cached access token, then revoke at Google with a POST body (never the URL). Failure does not undo deletion: return `googleRevoked: false` and the UI links to Google's permissions page.
+
+Work in flight must stop cleanly: an upload that finds its user gone returns `401 account_deleted` and sends no message (today it dereferences a missing row); a consumer that finds its user gone acks (today its `ai_usage` insert fails the foreign key and retries). A file already sent to Drive stays there.
+
+**Capacity.** 50 × 5 = 250 extraction runs/day, retries included. At about 14 neurons each that is 3,500 of 10,000, or 7,000 if every one needs a repair. Those are eval estimates, so check the dashboard. The owner's unlimited use draws on the same quota; when it runs out, everyone's receipts park until 08:00 SGT. Staging and local use share the account too.
+
+## Tasks
+
+Each phase is one branch and PR; each task is one or more commits, finishing with typecheck and tests green.
+
+### Overview
+
+| ID | Task | Depends on | Status |
+| --- | --- | --- | --- |
+| B0.1 | Decide D1–D5 | – | Done |
+| B0.2 (you) | Delete the PR #24 branch; find out why its merge was blocked | – | To do |
+| B0.3 | Update the spec and `AGENTS.md` | – | Done |
+| B0.4 (you) | Create the staging Google project; switch staging and local to it | – | To do |
+| B1.1 | Owner, block list, user cap and daily limit settings | B0.3 | To do |
+| B1.2 | Owner and block checks at sign-in, on requests, in queue and cron | B0.3 | To do |
+| B1.3 | Atomic 50-user cap | B0.3 | To do |
+| B1.4 | Revoke Google access when a sign-in is refused | B0.3 | To do |
+| B1.5 | Messages for a full beta and blocked accounts | B0.3 | To do |
+| B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | To do |
+| B2.2 | 5 slots a day on uploads, owner unlimited | B1.1 | To do |
+| B2.3 | 3 manual retries per receipt, each using a slot | B1.1 | To do |
+| B2.4 | Show slots left and the midnight SGT reset | B1.1 | To do |
+| B3.1 | `DELETE /api/me`; re-registration blocked until midnight SGT | B1.2, B1.4 | To do |
+| B3.2 | Safe handling of uploads and extraction in progress | B1.2, B1.4 | To do |
+| B3.3 | Delete account screen with CSV export and typed confirmation | B1.2, B1.4 | To do |
+| B4.1 | Privacy and terms pages | – | To do |
+| B4.2 | Beta notice on the sign-in page | – | To do |
+| B4.3 | AI quota guard | – | To do |
+| B4.4 | "Service busy" banner | – | To do |
+| B4.5 (you, optional) | Cloudflare rate-limiting rule | – | To do |
+| B5.1 | Full tests, security review, `pulumi preview` | B0–B4 | To do |
+| B5.2 | Staging check of every rule | B5.1 | To do |
+| B5.3 (you) | Set production config with `maxUsers=0` | B5.2 | To do |
+| B5.4 (you) | Publish `v0.3.0` and check owner access | B5.3 | To do |
+| B5.5 (you) | Publish the production consent screen | B0.4, B5.4 | To do |
+| B5.6 (you) | Set `maxUsers=50`, redeploy, watch daily for a week | B5.5 | To do |
+
+### B0 — Foundations
+
+- [x] **B0.1** Decide D1–D5.
+- [ ] **B0.2** *(you)* PR #24 is closed. Delete its branch `feat/email-allow-list` (local and remote). Check why GitHub reported its merge as blocked, since the same may stop the next PR.
+- [x] **B0.3** Update the spec and `AGENTS.md`: two projects, public production, owner, cap, allowance, retries, deletion. Design details live in the spec's "Public beta" section.
+- [ ] **B0.4** *(you)* Create the staging Google Cloud project: Drive API, consent screen in Testing with the owner and testers, an OAuth client with the staging and localhost redirect URIs. Set the new client id and secret on the staging stack and locally, redeploy, then remove the staging and localhost URIs from the production project.
+  *Done when:* a tester can sign in and upload on staging, and Google stops an account not on its list.
+
+### B1 — Accounts (after B0.3)
+
+- [ ] **B1.1** Config bindings: `env.ts`, both samples, `wrangler.jsonc`, `infrastructure/services`, with fail-closed parsing.
+  *(you)* Before merging, set `ownerEmail`, `maxUsers` (low) and `dailyUploadLimit` on staging; unset means no new testers and no uploads.
+  *Done when:* missing or malformed values give the "If unset" behaviour, under test.
+- [ ] **B1.2** Access policy module (owner, blocked), used by the callback, `requireUser`, the queue consumer and the cron.
+  *Done when:* a blocked user cannot sign in, loses their sessions, and their queued and parked receipts use no Drive or AI calls.
+- [ ] **B1.3** Atomic 50-user cap.
+  *Done when:* tests cover 49→50, 50→refused, two concurrent sign-ins for the last place, existing user when full, owner when full, `MAX_USERS=0`.
+- [ ] **B1.4** Google revoke helper, called when a new sign-in is refused. The token goes in the POST body and is never logged.
+  *Done when:* a refused sign-in revokes, and a revoke failure still shows the refusal.
+- [ ] **B1.5** SPA messages for `signup_full` and blocked accounts, on page load as well as during uploads. Today `getMe` turns every 401 into a plain sign-out.
+
+### B2 — Daily allowance (after B1.1)
+
+- [ ] **B2.1** Migration 0004 (`usage_events`, indexes on `user_id, day` and `receipt_id, kind`, backfill) and a pure Singapore-day helper.
+  *Done when:* tests cover 15:59:59Z and 16:00:00Z.
+- [ ] **B2.2** Enforce in `POST /api/receipts`.
+  *Done when:* tests cover the fifth and sixth upload, parallel uploads, Drive failure, crashed upload, duplicate, `drive_file_missing` re-upload counted as a retry, entry deletion, midnight reset, owner, and isolation between users.
+- [ ] **B2.3** Enforce in `POST /api/receipts/:id/retry`, and show both errors in the UI.
+  *Done when:* tests cover the third and fourth retry, retry with no slot left, retry the next day, double click, the owner, and that queue redeliveries and quota parking use nothing.
+- [ ] **B2.4** `/api/me` returns `uploads: { limit, used, resetsAt }` (`limit: null` for the owner). UI shows "3 of 5 left today (uploads and retries) · resets at midnight Singapore time". On 429, stop the batch and mark the remaining files.
+
+### B3 — Account deletion (after B1.2 and B1.4)
+
+- [ ] **B3.1** `DELETE /api/me`, the D3 table and sign-in check, and purging expired hashes in the daily cron.
+  *Done when:* no row for the user remains in any table, another user's rows are untouched, a revoke failure still deletes, re-registration is blocked until midnight, and the Drive write-once test still passes.
+- [ ] **B3.2** In-flight safety in upload and consumer, with tests that delete the account mid-request.
+- [ ] **B3.3** UI: account menu → Delete account. The dialog says what goes and what stays, offers CSV export and the Drive folder link, and requires typing DELETE. Success clears all cached data, including in other tabs on their next request.
+
+### B4 — Public readiness (parallel with B2 and B3)
+
+- [ ] **B4.1** Public `/privacy` and `/terms` pages, linked from sign-in. Cover: data stored, Workers AI and Google Drive processing, retention, deletion, D1 Time Travel (backups keep deleted data up to 7 days), the D3 hash, contact.
+- [ ] **B4.2** Sign-in page: beta notice, 50-user cap, 5 a day, Singapore reset, AI results need checking.
+- [ ] **B4.3** Neuron guard: park non-owner receipts near 9,500/day. Deleting an account removes its `ai_usage`, so this sum can read low; the existing quota error stays the backstop.
+- [ ] **B4.4** "Service busy" banner for Error 1027.
+- [ ] **B4.5** *(you, optional)* One free-plan WAF rate-limiting rule on `/api/*` and `/auth/*`. Free counts by IP over 10 s only, so set it loosely. The spec's "no rate limiting" was accepted for two users and says to revisit.
+
+### B5 — Release (last)
+
+- [ ] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B3.
+- [ ] **B5.2** Staging check with a low `maxUsers`: cap, limit, owner, retry cap and slots, blocking, deletion, sign-up again. Use a throwaway tester for deletion.
+- [ ] **B5.3** *(you)* Set production config: `ownerEmail`, `dailyUploadLimit=5`, and `maxUsers=0` so the deploy opens nothing.
+- [ ] **B5.4** *(you)* Publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed). Sign in as owner and confirm unlimited uploads.
+- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 is done and the release is live. Never publish the staging one. Complete brand verification if the name and logo should show.
+- [ ] **B5.6** *(you)* Set `maxUsers=50` and redeploy. Watch errors, neurons, CPU and DLQ daily for the first week.
+
+**Rollback:** set `maxUsers=0` to stop sign-ups while existing users keep working. Do **not** redeploy `v0.2.1` once the consent screen is public: it has no cap or blocking. If the app must close entirely, set the production consent screen back to Testing and stop new sign-ups first; existing sessions stay valid until they expire or are deleted.
+
+## Verified and not verified
+
+- Verified on SQLite with the current migrations: cascade delete leaves no rows; the capped insert refuses when full.
+- Confirmed in Google and Cloudflare docs: non-sensitive scopes need no mandatory verification; Testing mode has a 100-user list and 7-day expiry; Workers Free 100,000 requests/day and 10 ms CPU; D1 Time Travel 7 days; one WAF rule on Free.
+- **To check:** that the console lists `drive.file` as non-sensitive; privacy-policy and domain requirements for brand verification.
+- **To check:** revoking a token appears to remove the grant for the **whole Google Cloud project**. Separate projects (D1) keep staging deletions from affecting production either way. Also check in B0.4 what Google returns for an old refresh token used with a new client.
