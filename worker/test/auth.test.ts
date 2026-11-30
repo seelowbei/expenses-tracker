@@ -2,9 +2,10 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { decryptToken } from "../src/auth/crypto";
+import { normalizeEmail } from "../src/config/beta";
 import { STATE_COOKIE } from "../src/auth/routes";
-import { SESSION_COOKIE, validateSession } from "../src/auth/session";
-import { users } from "../src/db/schema";
+import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/session";
+import { sessions, users } from "../src/db/schema";
 import type { Bindings } from "../src/env";
 import { clearAccessTokenCache } from "../src/drive/access";
 import { ALL_SCOPES, cookieValue, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, seedUser, setCookies, TOKEN_URL, tokenResponse } from "./helpers";
@@ -232,5 +233,96 @@ describe("GET /api/me", () => {
     const { request } = makeApp();
     expect((await request("/api/me")).status).toBe(401);
     expect((await request("/api/me", { headers: { Cookie: `${SESSION_COOKIE}=bogus` } })).status).toBe(401);
+  });
+});
+
+describe("blocked accounts", () => {
+  const block = (email: string) => ({ BLOCKED_EMAILS: `someone-else@example.com, ${email}` });
+
+  it("refuses a new sign-in, storing nothing and creating no folder", async () => {
+    const sub = `sub-${crypto.randomUUID()}`;
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub, email: "Blocked@Example.com", refreshToken: "rt" }) });
+    const { res } = await signIn(google, "/auth/google", block("bLOCKED@example.com"));
+    expect(res.headers.get("Location")).toBe("/?error=account_blocked");
+    expect(setCookies(res).has(SESSION_COOKIE)).toBe(false);
+    expect(google.callsTo(FOLDER_URL)).toEqual([]);
+    expect(await db().select().from(users).where(eq(users.googleSub, sub)).get()).toBeUndefined();
+  });
+
+  it("says so even when Drive access was not granted or no refresh token came back", async () => {
+    for (const over of [{ scope: "openid email profile", refreshToken: "rt" }, {}]) {
+      const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: "s-blocked", email: "blocked@example.com", ...over }) });
+      const { res } = await signIn(google, "/auth/google", block("blocked@example.com"));
+      expect(res.headers.get("Location")).toBe("/?error=account_blocked");
+    }
+  });
+
+  it.each([
+    ["the stored address is blocked and Google's has changed", "old-blocked@example.com", "renamed@example.com", "old-blocked@example.com"],
+    ["Google's new address is blocked", "old@example.com", "now-blocked@example.com", "now-blocked@example.com"],
+  ])("refuses an existing user, unchanged, when %s", async (_, stored, current, blocked) => {
+    const seeded = await seedUser({ email: stored });
+    const before = await db().select().from(users).where(eq(users.id, seeded.id)).get();
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: `sub-${seeded.id}`, email: current, refreshToken: "rt-2" }) });
+    const { res } = await signIn(google, "/auth/google", block(blocked));
+    expect(res.headers.get("Location")).toBe("/?error=account_blocked");
+    expect(await db().select().from(users).where(eq(users.id, seeded.id)).get()).toEqual(before);
+    expect(await validateSession(db(), seeded.token)).toBeNull();
+  });
+
+  it("blocks the owner too", async () => {
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: "s-owner", email: "owner@example.com", refreshToken: "rt" }) });
+    const { res } = await signIn(google, "/auth/google", { OWNER_EMAIL: "owner@example.com", ...block("owner@example.com") });
+    expect(res.headers.get("Location")).toBe("/?error=account_blocked");
+  });
+
+  it("answers 401 account_blocked on every /api route, ends all their sessions and leaves other users alone", async () => {
+    const paths: [string, string][] = [
+      ["GET", "/api/me"], ["GET", "/api/receipts"], ["POST", "/api/receipts"], ["POST", "/api/receipts/x/retry"], ["GET", "/api/receipts/x/file"],
+      ["GET", "/api/ledger"], ["PATCH", "/api/ledger/x"], ["DELETE", "/api/ledger/x"], ["GET", "/api/ledger/export"],
+      ["GET", "/api/categories"], ["POST", "/api/categories"], ["GET", "/api/unknown"],
+    ];
+    const other = await seedUser({ email: "free@example.com" });
+    for (const [method, path] of paths) {
+      const email = `api-${crypto.randomUUID()}@example.com`;
+      const { cookie, token, id } = await seedUser({ email });
+      const second = await createSession(db(), id);
+      const { app, fake } = makeApp();
+      const request = requestWithEnv(app, block(email));
+      const res = await request(path, { method, headers: { Cookie: cookie, Origin: ORIGIN } });
+      expect(res.status, `${method} ${path}`).toBe(401);
+      expect(await res.json()).toEqual({ error: "account_blocked" });
+      expect(setCookies(res).get(SESSION_COOKIE)).toMatch(/Max-Age=0/);
+      expect(await validateSession(db(), token)).toBeNull();
+      expect(await validateSession(db(), second.token)).toBeNull();
+      expect(fake.calls).toEqual([]);
+      expect((await request("/api/me", { headers: { Cookie: other.cookie } })).status).toBe(200);
+    }
+  });
+
+  it("does not re-issue the cookie when the session was due for renewal", async () => {
+    const { cookie, id } = await seedUser({ email: "renew@example.com" });
+    await db().update(sessions).set({ expiresAt: new Date(Date.now() + 60_000).toISOString() }).where(eq(sessions.userId, id));
+    const res = await requestWithEnv(makeApp().app, block("renew@example.com"))("/api/me", { headers: { Cookie: cookie } });
+    expect(res.headers.getSetCookie().filter((c) => c.startsWith(SESSION_COOKIE))).toHaveLength(1);
+    expect(setCookies(res).get(SESSION_COOKIE)).toMatch(/Max-Age=0/);
+  });
+});
+
+describe("address normalization", () => {
+  const KELVIN = "\u212a"; // toLowerCase() turns it into "k"
+
+  it("stores and checks the same form, folding ASCII letters only", () => {
+    expect(normalizeEmail("Ke@Example.COM")).toBe("ke@example.com");
+    expect(normalizeEmail(`${KELVIN}e@example.com`)).toBe(`${KELVIN}e@example.com`);
+  });
+
+  it("never lets a look-alike address act as the one it folds to", async () => {
+    const sub = `sub-${crypto.randomUUID()}`;
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub, email: `${KELVIN}e@example.com`, refreshToken: "rt" }) });
+    const { res } = await signIn(google, "/auth/google", { OWNER_EMAIL: "ke@example.com", MAX_USERS: "0" });
+    expect(res.headers.get("Location")).toMatch(/^\/\?error=/);
+    expect(setCookies(res).has(SESSION_COOKIE)).toBe(false);
+    expect(await db().select().from(users).where(eq(users.googleSub, sub)).get()).toBeUndefined();
   });
 });

@@ -1,10 +1,12 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { receipts } from "../src/db/schema";
+import { accessPolicy } from "../src/auth/access-policy";
 import { runParkCron } from "../src/pipeline/cron";
 import { nextParkTime, retryDelaySeconds } from "../src/pipeline/timing";
 import { db, fakeQueue, seedUser } from "./helpers";
 
+const OPEN = accessPolicy({});
 const NOW = new Date("2026-11-12T00:05:00.000Z");
 
 async function receipt(userId: string, set: Partial<typeof receipts.$inferInsert>) {
@@ -40,7 +42,7 @@ describe("runParkCron", () => {
     const plain = await receipt(a.id, {});
     const q = fakeQueue();
 
-    const result = await runParkCron(db(), q.queue, NOW);
+    const result = await runParkCron(db(), q.queue, OPEN, NOW);
     expect(q.sent).toEqual(expect.arrayContaining([{ receiptId: dueA, userId: a.id }, { receiptId: dueB, userId: b.id }]));
     expect(q.sent.map((m) => m.receiptId)).not.toContain(later);
     expect(q.sent.map((m) => m.receiptId)).not.toContain(plain);
@@ -54,7 +56,7 @@ describe("runParkCron", () => {
     const due = await receipt(a.id, { retryAfter: "2026-11-12T00:00:00.000Z", error: "ai_quota" });
     const q = fakeQueue();
     q.state.failing = true;
-    const result = await runParkCron(db(), q.queue, NOW);
+    const result = await runParkCron(db(), q.queue, OPEN, NOW);
     expect(result.resent).toBe(0);
     expect(await row(due)).toMatchObject({ status: "queued", retryAfter: "2026-11-13T00:05:00.000Z", error: "queue_unavailable" });
   });
@@ -63,7 +65,7 @@ describe("runParkCron", () => {
     const a = await seedUser();
     const stuck = await receipt(a.id, { status: "processing", createdAt: "2026-11-11T22:00:00.000Z" });
     const fresh = await receipt(a.id, { status: "processing", createdAt: "2026-11-12T00:00:00.000Z" });
-    const result = await runParkCron(db(), fakeQueue().queue, NOW);
+    const result = await runParkCron(db(), fakeQueue().queue, OPEN, NOW);
     expect(result.timedOut).toBeGreaterThanOrEqual(1);
     expect(await row(stuck)).toMatchObject({ status: "failed", error: "processing_timeout" });
     expect(await row(fresh)).toMatchObject({ status: "processing" });
@@ -75,10 +77,36 @@ describe("runParkCron", () => {
     const recent = await receipt(a.id, { createdAt: "2026-11-11T09:00:00.000Z" });
     const noFile = await receipt(a.id, { createdAt: "2026-11-01T00:00:00.000Z", driveFileId: null });
     const q = fakeQueue();
-    await runParkCron(db(), q.queue, NOW);
+    await runParkCron(db(), q.queue, OPEN, NOW);
     const ids = q.sent.map((m) => m.receiptId);
     expect(ids).toContain(orphan);
     expect(ids).not.toContain(recent);
     expect(ids).not.toContain(noFile);
+  });
+
+  it("leaves a blocked user's parked and orphaned receipts alone every day, and sends them once unblocked", async () => {
+    const blocked = await seedUser({ email: "cron-blocked@example.com" });
+    const other = await seedUser({ email: "cron-other@example.com" });
+    const parked = await receipt(blocked.id, { retryAfter: "2026-11-12T00:05:00.000Z", error: "account_blocked" });
+    const quota = await receipt(blocked.id, { retryAfter: "2026-11-12T00:00:00.000Z", error: "ai_quota" });
+    const orphan = await receipt(blocked.id, { createdAt: "2026-11-01T00:00:00.000Z" });
+    const free = await receipt(other.id, { retryAfter: "2026-11-12T00:05:00.000Z", error: "ai_quota" });
+    const policy = accessPolicy({ BLOCKED_EMAILS: "Cron-Blocked@example.com" });
+    const before = await Promise.all([parked, quota, orphan].map(row));
+
+    const sent: string[] = [];
+    for (const day of ["2026-11-12", "2026-11-13", "2026-11-14"]) {
+      const q = fakeQueue();
+      await runParkCron(db(), q.queue, policy, new Date(`${day}T00:05:00.000Z`));
+      sent.push(...q.sent.map((m) => m.receiptId));
+    }
+    expect(sent).toContain(free);
+    for (const id of [parked, quota, orphan]) expect(sent).not.toContain(id);
+    expect(await Promise.all([parked, quota, orphan].map(row))).toEqual(before);
+
+    const q = fakeQueue();
+    await runParkCron(db(), q.queue, OPEN, new Date("2026-11-15T00:05:00.000Z"));
+    expect(q.sent.map((m) => m.receiptId)).toEqual(expect.arrayContaining([parked, quota, orphan]));
+    expect(await row(parked)).toMatchObject({ status: "queued", retryAfter: null, error: null });
   });
 });

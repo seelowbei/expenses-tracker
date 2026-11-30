@@ -338,7 +338,9 @@ Emails match case-insensitively against the Google-verified address stored at th
 
 **User cap.** The cap counts rows in `users`, so deleting an account frees its place. Existing users can always sign in. The owner counts but is never refused. New accounts are created by one conditional insert, so concurrent sign-ins cannot exceed the cap. A refusal is `signup_full`; it stores nothing and creates no Drive folder.
 
-**Blocking.** Blocked accounts get `account_blocked` at sign-in and on every `/api/*` request, which also ends their sessions. The queue consumer and the cron skip their receipts before any Drive or AI call.
+**Blocking.** Blocked accounts get `account_blocked` at sign-in and on every `/api/*` request, which also ends their sessions. The queue consumer and the cron skip their receipts before any Drive or AI call: the consumer parks the receipt (`queued`, `error='account_blocked'`, `retry_after` set) and acks, and the cron does not send a blocked user's receipts at all, so they wait unchanged and the first cron run after an unblock sends them. Blocking applies to the owner too. At sign-in both the address from Google and the stored one are checked, so changing the Google address does not lift a block.
+
+Addresses are trimmed and lowercased for ASCII letters only, both when stored and when compared, so a non-ASCII look-alike never matches.
 
 Every refused new sign-in revokes the Google grant it just received, best effort. The token goes in the POST body and is never logged.
 

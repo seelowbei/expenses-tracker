@@ -20,8 +20,9 @@ export type BetaConfig = {
 const SINGLE_ADDRESS = /^[^\s@,;:<>()"]+@[^\s@,;:<>()"]+$/;
 
 // ASCII-only lowercasing: toLowerCase() also folds some non-ASCII letters into ASCII (the Kelvin sign
-// becomes "k"), which would let a different address match.
-function normalizeEmail(email: string): string {
+// becomes "k"), which would let a different address match. Stored addresses use this too, so a check never
+// sees an address that was folded differently.
+export function normalizeEmail(email: string): string {
   return email.trim().replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 }
 

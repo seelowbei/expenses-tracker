@@ -4,11 +4,13 @@ import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { AppEnv } from "../app-env";
+import { normalizeEmail } from "../config/beta";
 import { nowIso } from "../db/client";
 import { users } from "../db/schema";
 import { cacheAccessToken, ensureFolder, googleConfig } from "../drive/access";
 import { DriveError, driveApi } from "../drive/client";
 import { log } from "../lib/log";
+import { accessPolicy } from "./access-policy";
 import { encryptToken, signValue, verifySignedValue } from "./crypto";
 import { authorizationUrl, DRIVE_FILE_SCOPE, exchangeCode, GoogleAuthError, newAuthRequest } from "./google";
 import { checkOrigin } from "./middleware";
@@ -68,12 +70,19 @@ authRoutes.get("/google/callback", async (c) => {
     return fail(e instanceof GoogleAuthError ? e.code : "auth_failed");
   }
 
-  const email = result.claims.email.toLowerCase();
+  const db = c.var.db;
+  const email = normalizeEmail(result.claims.email);
+  const policy = accessPolicy(c.env);
+  const existing = await db.select().from(users).where(eq(users.googleSub, result.claims.sub)).get();
+  // The stored address is checked too: changing the Google address must not lift a block.
+  if (policy.isBlocked(email) || (existing && policy.isBlocked(existing.email))) {
+    if (existing) await deleteUserSessions(db, existing.id);
+    return fail("account_blocked");
+  }
+
   // Google's granular consent lets the user untick Drive access.
   if (!result.grantedScopes.includes(DRIVE_FILE_SCOPE)) return fail("drive_scope_missing");
 
-  const db = c.var.db;
-  const existing = await db.select().from(users).where(eq(users.googleSub, result.claims.sub)).get();
   const hasStoredToken = !!existing?.refreshTokenEnc && existing.driveStatus === "connected";
   if (!result.refreshToken && !hasStoredToken) {
     // Google only returns a refresh token with the consent screen. Ask once more with prompt=consent.

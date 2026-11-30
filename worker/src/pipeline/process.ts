@@ -4,6 +4,7 @@ import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { extractReceipt, type AiClient, type ExtractResult, type ReceiptInput } from "../agent/extract";
 import type { AppDeps } from "../app-env";
+import { accessPolicy } from "../auth/access-policy";
 import { categoriesFor, categoryIdFor, categorySlugs } from "../db/categories";
 import type { Db } from "../db/client";
 import { aiUsage, ledgerEntries, receipts, users, type Receipt } from "../db/schema";
@@ -31,6 +32,7 @@ export type Outcome = { action: "ack" } | { action: "retry"; delaySeconds: numbe
 export type PipelineError =
   | "invalid_output"
   | "ai_quota"
+  | "account_blocked"
   | "ai_error"
   | "unsupported_scanned_pdf"
   | "pdf_conversion_failed"
@@ -116,6 +118,13 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
     if (!(await finish({ status: "queued", error: code }, { result }))) return ACK;
     return { action: "retry", delaySeconds: retryDelaySeconds(delivery) };
   };
+
+  // Blocked: parked before any Drive or AI call. The cron leaves a blocked user's receipts parked, and sends
+  // this one again on its first run after the user is unblocked.
+  if (accessPolicy(deps.env).isBlocked(user.email)) {
+    await finish({ status: "queued", error: "account_blocked", retryAfter: nextParkTime(now()) });
+    return ACK;
+  }
 
   // 1. The file, from the user's Drive.
   let bytes: Uint8Array;
