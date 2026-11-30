@@ -98,12 +98,36 @@ describe("GET /auth/google/callback", () => {
   it("names the new Drive folder from DRIVE_FOLDER_NAME", async () => {
     const sub = `sub-${crypto.randomUUID()}`;
     const google = fakeGoogle({
-      [TOKEN_URL]: () => tokenResponse({ sub, email: `${sub}@example.com`, refreshToken: "1//rt" }),
+      [TOKEN_URL]: () => tokenResponse({ sub, email: "alice@example.com", refreshToken: "1//rt" }),
       [FOLDER_URL]: () => json({ id: "folder-staging" }),
     });
     const { res } = await signIn(google, "/auth/google", { DRIVE_FOLDER_NAME: "Expense Receipts (staging)" });
     expect(res.headers.get("Location")).toBe("/");
     expect(JSON.parse(google.callsTo(FOLDER_URL)[0]!.body).name).toBe("Expense Receipts (staging)");
+  });
+
+  it.each([
+    ["not on the list", "mallory@example.com", {}],
+    ["when the list is empty", "alice@example.com", { ALLOWED_EMAILS: "" }],
+    ["when the list is unset", "alice@example.com", { ALLOWED_EMAILS: undefined }],
+    ["that only contains a listed email", "alice@example.com.evil.example", {}],
+  ])("rejects an account %s without storing anything", async (_name, email, env) => {
+    const sub = `sub-${crypto.randomUUID()}`;
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub, email, refreshToken: "rt" }) });
+    const { res } = await signIn(google, "/auth/google", env as Partial<Bindings>);
+    expect(res.headers.get("Location")).toBe("/?error=not_allowed");
+    expect(setCookies(res).has(SESSION_COOKIE)).toBe(false);
+    expect(google.callsTo(FOLDER_URL)).toHaveLength(0);
+    expect(await db().select().from(users).where(eq(users.googleSub, sub)).get()).toBeUndefined();
+  });
+
+  it("accepts a listed email regardless of case and spacing", async () => {
+    const sub = `sub-${crypto.randomUUID()}`;
+    const google = fakeGoogle({
+      [TOKEN_URL]: () => tokenResponse({ sub, email: "BOB@example.com", refreshToken: "rt" }),
+      [FOLDER_URL]: () => json({ id: "folder-bob" }),
+    });
+    expect((await signIn(google)).res.headers.get("Location")).toBe("/");
   });
 
   it("rejects unverified emails and a missing Drive scope", async () => {
@@ -226,6 +250,16 @@ describe("GET /api/me", () => {
       driveFolderLink: "https://drive.google.com/drive/folders/f1",
     });
     expect(id).toBeTruthy();
+  });
+
+  it("ends the sessions of an account removed from ALLOWED_EMAILS", async () => {
+    const { cookie, token } = await seedUser({ email: "carol@example.com" });
+    const { request } = makeApp();
+    const res = await request("/api/me", { headers: { Cookie: cookie } });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "not_allowed" });
+    expect(setCookies(res).get(SESSION_COOKIE)).toMatch(/Max-Age=0/);
+    expect(await validateSession(db(), token)).toBeNull();
   });
 
   it("is 401 without a session", async () => {

@@ -8,6 +8,8 @@ export type Bindings = Omit<Env, "DRIVE_FOLDER_NAME"> & {
   RECEIPT_QUEUE: Queue<ReceiptMessage>;
   APP_ORIGIN: string;
   DEFAULT_CURRENCY: string;
+  /** Comma-separated Google accounts that may sign in. Unset or empty allows nobody. */
+  ALLOWED_EMAILS: string;
   /** Name for newly created Drive folders, so each environment's folder is distinguishable. Defaults to FOLDER_NAME. */
   DRIVE_FOLDER_NAME?: string;
   /** "true" only in local wrangler vars. Never set by infrastructure/services. */

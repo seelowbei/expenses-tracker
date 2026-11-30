@@ -7,6 +7,7 @@ config:
   #   expense-services:googleClientSecret  --secret
   #   expense-services:tokenEncKey         --secret  (openssl rand -base64 32)
   #   expense-services:sessionSecret       --secret
+  #   expense-services:allowedEmails       --secret  (comma-separated)
   # Optional: expense-services:driveFolderName (default "Expense Receipts (<env>)", production "Expense Receipts")
   expense-services:defaultCurrency: SGD
   expense-services:appOrigin: https://expenses-staging.cellow.space

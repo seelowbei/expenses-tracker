@@ -19,6 +19,7 @@ export default defineConfig(async () => {
             DEFAULT_CURRENCY: "SGD",
             GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
             GOOGLE_CLIENT_SECRET: "test-client-secret",
+            ALLOWED_EMAILS: "alice@example.com, Bob@Example.com",
             // 32 zero bytes / 32 0x01 bytes, base64. Test-only keys.
             TOKEN_ENC_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             SESSION_SECRET: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
