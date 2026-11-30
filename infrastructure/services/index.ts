@@ -66,6 +66,15 @@ fs.cpSync(assetsDir, uploadDir, { recursive: true, filter: (src) => path.relativ
 const scriptName = env === "production" ? "expense-tracker" : `expense-tracker-${env}`;
 const secret = (key: string) => config.requireSecret(key);
 
+// Public beta settings are all optional: a deploy must not fail on a missing key after migrations have run, and
+// the Worker treats a missing binding as the restrictive value. Blank values are omitted too, because Cloudflare
+// doesn't document whether a binding may have empty text.
+const isSet = (key: string) => Boolean(config.get(key)?.trim());
+const optionalText = (name: string, key: string) =>
+  isSet(key) ? [{ type: "plain_text", name, text: config.get(key) }] : [];
+const optionalSecret = (name: string, key: string) =>
+  isSet(key) ? [{ type: "secret_text", name, text: config.getSecret(key) }] : [];
+
 const worker = new cloudflare.WorkersScript("worker", {
   accountId,
   scriptName,
@@ -99,6 +108,10 @@ const worker = new cloudflare.WorkersScript("worker", {
     { type: "secret_text", name: "GOOGLE_CLIENT_SECRET", text: secret("googleClientSecret") },
     { type: "secret_text", name: "TOKEN_ENC_KEY", text: secret("tokenEncKey") },
     { type: "secret_text", name: "SESSION_SECRET", text: secret("sessionSecret") },
+    ...optionalSecret("OWNER_EMAIL", "ownerEmail"),
+    ...optionalSecret("BLOCKED_EMAILS", "blockedEmails"),
+    ...optionalText("MAX_USERS", "maxUsers"),
+    ...optionalText("DAILY_UPLOAD_LIMIT", "dailyUploadLimit"),
   ],
   observability: { enabled: true },
 });

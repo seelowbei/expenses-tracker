@@ -1,6 +1,11 @@
 config:
   # Required: same keys as Pulumi.staging.yaml, with the production OAuth client.
   # Optional: expense-services:driveFolderName (default "Expense Receipts (<env>)", production "Expense Receipts")
+  # Optional, public beta (missing or malformed restricts the app; see infrastructure/README.md):
+  #   expense-services:ownerEmail          --secret  one address, e.g. owner@example.com
+  #   expense-services:blockedEmails       --secret  comma-separated, e.g. first@example.com,second@example.com
+  #   expense-services:maxUsers            e.g. 50
+  #   expense-services:dailyUploadLimit    e.g. 5
   expense-services:defaultCurrency: SGD
   expense-services:appOrigin: https://expenses.cellow.space
   expense-services:customDomain: expenses.cellow.space
