@@ -26,6 +26,13 @@ const receiptQueueName = foundation.requireOutput("receiptQueueName") as pulumi.
 const receiptQueueId = foundation.requireOutput("receiptQueueId") as pulumi.Output<string>;
 const receiptDlqName = foundation.requireOutput("receiptDlqName") as pulumi.Output<string>;
 
+// OAuth redirects and the Origin check use appOrigin, so it has to be the host that is actually served.
+const appOrigin = config.require("appOrigin");
+const customDomain = config.get("customDomain");
+if (customDomain && appOrigin !== `https://${customDomain}`) {
+  throw new Error(`appOrigin must be https://${customDomain} when customDomain is set (got ${appOrigin}).`);
+}
+
 // ---- Build artifacts -------------------------------------------------------
 
 const repoRoot = path.resolve(__dirname, "../..");
@@ -55,8 +62,7 @@ fs.cpSync(assetsDir, uploadDir, { recursive: true, filter: (src) => path.relativ
 
 // ---- Worker ----------------------------------------------------------------
 
-// Production keeps the bare name so it serves at expense-tracker.<sub>.workers.dev.
-// Renaming a deployed script creates a new Worker; change it only with the OAuth redirect URI and appOrigin.
+// Production keeps the bare name. Renaming a deployed script creates a new Worker.
 const scriptName = env === "production" ? "expense-tracker" : `expense-tracker-${env}`;
 const secret = (key: string) => config.requireSecret(key);
 
@@ -80,7 +86,7 @@ const worker = new cloudflare.WorkersScript("worker", {
     { type: "ai", name: "AI" },
     { type: "d1", name: "DB", id: d1DatabaseId },
     { type: "queue", name: "RECEIPT_QUEUE", queueName: receiptQueueName },
-    { type: "plain_text", name: "APP_ORIGIN", text: config.require("appOrigin") },
+    { type: "plain_text", name: "APP_ORIGIN", text: appOrigin },
     { type: "plain_text", name: "DEFAULT_CURRENCY", text: config.get("defaultCurrency") ?? "SGD" },
     // Testers share Google accounts across environments, so non-production folders carry the env name.
     // Only names folders created from now on; existing folders keep theirs (rename them in Drive).
@@ -125,23 +131,26 @@ new cloudflare.WorkersCronTrigger(
 
 // ---- Routing ---------------------------------------------------------------
 
-const customDomain = config.get("customDomain");
+const domain = customDomain
+  ? new cloudflare.WorkersCustomDomain("custom-domain", {
+      accountId,
+      hostname: customDomain,
+      service: worker.scriptName,
+      zoneName: config.require("zoneName"),
+    })
+  : undefined;
 
-new cloudflare.WorkersScriptSubdomain("workers-dev", {
-  accountId,
-  scriptName: worker.scriptName,
-  // Keep workers.dev on unless a custom domain takes over.
-  enabled: !customDomain,
-});
-
-if (customDomain) {
-  new cloudflare.WorkersCustomDomain("custom-domain", {
+new cloudflare.WorkersScriptSubdomain(
+  "workers-dev",
+  {
     accountId,
-    hostname: customDomain,
-    service: worker.scriptName,
-    zoneId: config.require("zoneId"),
-  });
-}
+    scriptName: worker.scriptName,
+    // Keep workers.dev on unless a custom domain takes over.
+    enabled: !customDomain,
+  },
+  // Turn workers.dev off only once the domain is attached.
+  { dependsOn: domain ? [domain] : [] },
+);
 
 export const workerName = worker.scriptName;
-export const appOrigin = config.require("appOrigin");
+export { appOrigin };

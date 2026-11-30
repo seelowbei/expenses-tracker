@@ -87,8 +87,8 @@ infrastructure/
 | Env | URL | D1 | Queue | Provisioned by | Deploy trigger |
 | --- | --- | --- | --- | --- | --- |
 | local | `localhost:8787` | Local SQLite (Miniflare) | Local | — | `wrangler dev` |
-| staging | `expense-tracker-staging.<sub>.workers.dev` | `expense-staging` | `receipts-staging` | Pulumi stack `staging` | Merge (push) to `main` |
-| production | Custom domain or `expense-tracker.<sub>.workers.dev` | `expense-production` | `receipts-production` | Pulumi stack `production` | Published GitHub release `v*` on `main` |
+| staging | `expenses-staging.cellow.space` | `expense-staging` | `receipts-staging` | Pulumi stack `staging` | Merge (push) to `main` |
+| production | `expenses.cellow.space` | `expense-production` | `receipts-production` | Pulumi stack `production` | Published GitHub release `v*` on `main` |
 
 ## One-time setup
 
@@ -101,8 +101,8 @@ infrastructure/
 1. Configure the OAuth consent screen (External). Scopes: `openid`, `email`, `profile`, `https://www.googleapis.com/auth/drive.file`. Add both accounts as test users and keep the app in **Testing** mode: the test-user list is what limits who can sign in. Testing mode expires refresh tokens after 7 days, so expect a weekly Drive reconnect.
 2. Create two OAuth Web clients (dev, prod) with redirect URIs:
    - `http://localhost:8787/auth/google/callback` (dev)
-   - `https://expense-tracker-staging.<sub>.workers.dev/auth/google/callback` (dev)
-   - `https://<production-origin>/auth/google/callback` (prod)
+   - `https://expenses-staging.cellow.space/auth/google/callback` (dev)
+   - `https://expenses.cellow.space/auth/google/callback` (prod)
 
 **GitHub environment secrets** (on both the `staging` and `production` environments): `CLOUDFLARE_API_TOKEN` (the provisioning token below), `CLOUDFLARE_ACCOUNT_ID`, `PULUMI_ACCESS_TOKEN`. `staging` deploys only from `main`; `production` only from `v*` tags and needs a reviewer's approval. Branch protection on `main` requires the `typecheck-and-test` CI check.
 
@@ -112,7 +112,7 @@ Two custom API tokens, both scoped to this account only. Never reuse one for the
 
 | Token | Used by | Account permissions |
 | --- | --- | --- |
-| `expense-tracker` (provisioning) | `pulumi up` for foundation/services, CI | D1 · Edit, Queues · Edit, Workers Scripts · Edit, Account Settings · Read (+ Zone · Workers Routes · Edit for a custom domain) |
+| `expense-tracker` (provisioning) | `pulumi up` for foundation/services, CI | D1 · Edit, Queues · Edit, Workers Scripts · Edit, Account Settings · Read + Zone · Workers Routes · Edit on `cellow.space` |
 | `expense-tracker-dev` | `wrangler dev`, the M1 eval | Workers AI · Read, Workers AI · Edit, Workers Scripts · Edit (remote-binding preview), Account Settings · Read. Set a TTL. |
 
 The dev token has no D1 or Queues access, so it can't touch the staging or production databases.

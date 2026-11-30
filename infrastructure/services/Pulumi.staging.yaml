@@ -1,13 +1,17 @@
 config:
   # Required (see infrastructure/README.md):
-  #   expense-services:appOrigin           https://expense-tracker-staging.<sub>.workers.dev
+  #   expense-services:appOrigin           https://<customDomain>
+  #   expense-services:customDomain        without it, served on workers.dev
+  #   expense-services:zoneName            Cloudflare zone containing customDomain
   #   expense-services:googleClientId      --secret
   #   expense-services:googleClientSecret  --secret
   #   expense-services:tokenEncKey         --secret  (openssl rand -base64 32)
   #   expense-services:sessionSecret       --secret
   # Optional: expense-services:driveFolderName (default "Expense Receipts (<env>)", production "Expense Receipts")
   expense-services:defaultCurrency: SGD
-  expense-services:appOrigin: https://expense-tracker-staging.seelowbei.workers.dev
+  expense-services:appOrigin: https://expenses-staging.cellow.space
+  expense-services:customDomain: expenses-staging.cellow.space
+  expense-services:zoneName: cellow.space
   expense-services:googleClientId:
     secure: AAABAIQE0ZStlDjS9uZfjrKSyb97uEkUYFgUuO0sgOevmcaVQ6mrGW5ZZ9NZPJNhV4GpEr1hmdZfeoI97VcLEZgfEq++ew7nuGWCgllQsPT+O/BAs1CutCwuKmEF1x0RUVUHGq7agdA=
   expense-services:googleClientSecret:
