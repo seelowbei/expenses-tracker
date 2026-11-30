@@ -119,7 +119,6 @@ export function parsePush(words) {
   if (words[i] !== "push") return null;
   const positional = [];
   let all = false;
-  let repo = null;
   for (i += 1; i < words.length; i++) {
     const w = words[i];
     if (w === "--") {
@@ -127,22 +126,13 @@ export function parsePush(words) {
       break;
     }
     if (w.startsWith("-")) {
-      if (w === "--repo") {
-        repo = words[++i] ?? "";
-        continue;
-      }
-      if (w.startsWith("--repo=")) {
-        repo = w.slice("--repo=".length);
-        continue;
-      }
       if (w === "--all" || w === "--mirror" || w === "--branches") all = true;
       if (PUSH_OPTS_WITH_VALUE.has(w)) i += 1;
       continue;
     }
     positional.push(w);
   }
-  // --repo supplies the remote, so every positional argument is a refspec.
-  return { dir, remote: repo ?? positional[0] ?? null, refspecs: repo !== null ? positional : positional.slice(1), all };
+  return { dir, remote: positional[0] ?? null, refspecs: positional.slice(1), all };
 }
 
 /** Destination branch of one refspec; "HEAD" stays "HEAD" for the caller to resolve. */
