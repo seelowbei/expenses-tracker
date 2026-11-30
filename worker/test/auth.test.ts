@@ -8,7 +8,7 @@ import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/sess
 import { sessions, users } from "../src/db/schema";
 import type { Bindings } from "../src/env";
 import { clearAccessTokenCache } from "../src/drive/access";
-import { ALL_SCOPES, cookieValue, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, seedUser, setCookies, TOKEN_URL, tokenResponse } from "./helpers";
+import { ALL_SCOPES, cookieValue, d1WithHook, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, seedUser, setCookies, TOKEN_URL, tokenResponse } from "./helpers";
 
 beforeEach(() => clearAccessTokenCache());
 
@@ -324,5 +324,129 @@ describe("address normalization", () => {
     expect(res.headers.get("Location")).toMatch(/^\/\?error=/);
     expect(setCookies(res).has(SESSION_COOKIE)).toBe(false);
     expect(await db().select().from(users).where(eq(users.googleSub, sub)).get()).toBeUndefined();
+  });
+});
+
+describe("user cap", () => {
+  const userCount = async () => (await db().select({ id: users.id }).from(users)).length;
+  const bySub = (sub: string) => db().select().from(users).where(eq(users.googleSub, sub)).get();
+  const newcomer = (over: Partial<Parameters<typeof tokenResponse>[0]> = {}) => {
+    const sub = `sub-${crypto.randomUUID()}`;
+    const google = fakeGoogle({
+      [TOKEN_URL]: () => tokenResponse({ sub, email: `${sub}@example.com`, refreshToken: `rt-${sub}`, ...over }),
+      [FOLDER_URL]: () => json({ id: `folder-${sub}` }),
+    });
+    return { sub, google, signIn: (env: Partial<Bindings>) => signIn(google, "/auth/google", env) };
+  };
+  const expectRefused = async (n: ReturnType<typeof newcomer>, env: Partial<Bindings>) => {
+    const { res } = await n.signIn(env);
+    expect(res.headers.get("Location")).toBe("/?error=signup_full");
+    expect(setCookies(res).has(SESSION_COOKIE)).toBe(false);
+    expect(n.google.callsTo(FOLDER_URL)).toEqual([]);
+    expect(await bySub(n.sub)).toBeUndefined();
+  };
+
+  beforeEach(async () => { await db().delete(users); });
+
+  it("goes from 49 to 50, then refuses", async () => {
+    for (let i = 0; i < 49; i++) await seedUser({ email: `u${i}@example.com`, refreshToken: null });
+    const last = newcomer();
+    expect((await last.signIn({ MAX_USERS: "50" })).res.headers.get("Location")).toBe("/");
+    expect(await userCount()).toBe(50);
+    await expectRefused(newcomer(), { MAX_USERS: "50" });
+    expect(await userCount()).toBe(50);
+
+    // The cap counts current accounts, so a deleted one frees its place.
+    await db().delete(users).where(eq(users.googleSub, last.sub));
+    expect((await newcomer().signIn({ MAX_USERS: "50" })).res.headers.get("Location")).toBe("/");
+  });
+
+  it("gives the last place to one of two sign-ins that both read before either writes", async () => {
+    await seedUser();
+    const a = newcomer();
+    const b = newcomer();
+    // B completes its whole sign-in just before A's insert runs.
+    let raced: string | null | undefined;
+    const DB = d1WithHook(/^insert into "users"/i, async () => {
+      raced = (await b.signIn({ MAX_USERS: "2" })).res.headers.get("Location");
+    });
+    await expectRefused(a, { MAX_USERS: "2", DB });
+    expect(raced).toBe("/");
+    expect(await userCount()).toBe(2);
+  });
+
+  it("never exceeds the cap under parallel sign-ins", async () => {
+    await seedUser();
+    const all = Array.from({ length: 6 }, () => newcomer());
+    const results = await Promise.all(all.map((n) => n.signIn({ MAX_USERS: "2" })));
+    const locations = results.map((r) => r.res.headers.get("Location"));
+    expect(locations.filter((l) => l === "/")).toHaveLength(1);
+    expect(locations.filter((l) => l === "/?error=signup_full")).toHaveLength(5);
+    expect(await userCount()).toBe(2);
+  });
+
+  it("lets two parallel sign-ins of the same new account share the last place", async () => {
+    const n = newcomer();
+    let raced: string | null | undefined;
+    const DB = d1WithHook(/^insert into "users"/i, async () => {
+      raced = (await n.signIn({ MAX_USERS: "1" })).res.headers.get("Location");
+    });
+    expect((await n.signIn({ MAX_USERS: "1", DB })).res.headers.get("Location")).toBe("/");
+    expect(raced).toBe("/");
+    expect(await userCount()).toBe(1);
+  });
+
+  it("always lets an existing user sign in, updating the profile and keeping the stored token and folder", async () => {
+    const seeded = await seedUser({ email: "before@example.com", refreshToken: "rt-old", driveFolderId: "folder-old" });
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: `sub-${seeded.id}`, email: "After@example.com" }) });
+    const { res } = await signIn(google, "/auth/google", { MAX_USERS: "0" });
+    expect(res.headers.get("Location")).toBe("/");
+    const user = await bySub(`sub-${seeded.id}`);
+    expect(user).toMatchObject({ id: seeded.id, email: "after@example.com", name: "Test User", driveFolderId: "folder-old", driveStatus: "connected" });
+    expect(await decryptToken(env.TOKEN_ENC_KEY, user!.refreshTokenEnc!)).toBe("rt-old");
+  });
+
+  it("reconnects an existing disconnected user when full, only with a new token", async () => {
+    const seeded = await seedUser({ driveStatus: "disconnected" });
+    const sub = `sub-${seeded.id}`;
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub, email: "alice@example.com" }) });
+    expect((await signIn(google, "/auth/google", { MAX_USERS: "0" })).res.headers.get("Location")).toBe("/auth/google?consent=1");
+    expect((await bySub(sub))?.driveStatus).toBe("disconnected");
+    google.set(TOKEN_URL, () => tokenResponse({ sub, email: "alice@example.com", refreshToken: "rt-2" }));
+    expect((await signIn(google, "/auth/google?consent=1", { MAX_USERS: "0" })).res.headers.get("Location")).toBe("/");
+    expect((await bySub(sub))?.driveStatus).toBe("connected");
+  });
+
+  it("never refuses the owner, who still takes a place", async () => {
+    await seedUser();
+    const owner = newcomer({ email: "Owner@example.com" });
+    expect((await owner.signIn({ MAX_USERS: "1", OWNER_EMAIL: "owner@example.com" })).res.headers.get("Location")).toBe("/");
+    expect(await userCount()).toBe(2);
+    await expectRefused(newcomer(), { MAX_USERS: "2", OWNER_EMAIL: "owner@example.com" });
+  });
+
+  it.each([["0", "0"], ["missing", undefined], ["empty", ""], ["negative", "-1"], ["malformed", "50 users"], ["fractional", "1.5"]])(
+    "opens nothing when MAX_USERS is %s", async (_, value) => {
+      await expectRefused(newcomer(), { MAX_USERS: value });
+      expect(await userCount()).toBe(0);
+    });
+
+  it("creates the account after the consent redirect, when the first answer had no refresh token", async () => {
+    const n = newcomer({ refreshToken: undefined });
+    expect((await n.signIn({ MAX_USERS: "1" })).res.headers.get("Location")).toBe("/auth/google?consent=1");
+    expect(await userCount()).toBe(0);
+    n.google.set(TOKEN_URL, () => tokenResponse({ sub: n.sub, email: `${n.sub}@example.com`, refreshToken: "rt" }));
+    const { res } = await signIn(n.google, "/auth/google?consent=1", { MAX_USERS: "1" });
+    expect(res.headers.get("Location")).toBe("/");
+    expect(await bySub(n.sub)).toMatchObject({ driveStatus: "connected", defaultCurrency: "SGD", driveFolderId: `folder-${n.sub}` });
+  });
+
+  it("does not recreate an account deleted mid-sign-in without a refresh token", async () => {
+    const seeded = await seedUser();
+    const DB = d1WithHook(/^update "users"/i, async () => { await db().delete(users).where(eq(users.id, seeded.id)); });
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: `sub-${seeded.id}`, email: "alice@example.com" }) });
+    const { res } = await signIn(google, "/auth/google", { DB });
+    expect(res.headers.get("Location")).toBe("/?error=auth_expired");
+    expect(await userCount()).toBe(0);
   });
 });

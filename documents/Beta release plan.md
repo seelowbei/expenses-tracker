@@ -87,7 +87,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B0.4 (you) | Create the staging Google project; switch staging and local to it | – | To do |
 | B1.1 | Owner, block list, user cap and daily limit settings | B0.3 | Done |
 | B1.2 | Owner and block checks at sign-in, on requests, in queue and cron | B0.3 | Done |
-| B1.3 | Atomic 50-user cap | B0.3 | To do |
+| B1.3 | Atomic 50-user cap | B0.3 | Done |
 | B1.4 | Revoke Google access when a sign-in is refused | B0.3 | To do |
 | B1.5 | Messages for a full beta and blocked accounts | B0.3 | To do |
 | B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | To do |
@@ -124,7 +124,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
   *Done when:* missing or malformed values give the "If unset" behaviour, under test.
 - [x] **B1.2** Access policy module (owner, blocked), used by the callback, `requireUser`, the queue consumer and the cron.
   *Done when:* a blocked user cannot sign in, loses their sessions, and their queued and parked receipts use no Drive or AI calls.
-- [ ] **B1.3** Atomic 50-user cap.
+- [x] **B1.3** Atomic 50-user cap.
   *Done when:* tests cover 49→50, 50→refused, two concurrent sign-ins for the last place, existing user when full, owner when full, `MAX_USERS=0`.
 - [ ] **B1.4** Google revoke helper, called when a new sign-in is refused. The token goes in the POST body and is never logged.
   *Done when:* a refused sign-in revokes, and a revoke failure still shows the refusal.

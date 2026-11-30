@@ -5,9 +5,11 @@ export interface AccessPolicy {
   /** Blocking wins over ownership, so a compromised owner account can be shut out too. */
   isBlocked(email: string): boolean;
   isOwner(email: string): boolean;
+  /** Accounts that may exist before this new one is refused; null: never refused (the owner). */
+  signupCap(email: string): number | null;
 }
 
 export function accessPolicy(env: BetaBindings): AccessPolicy {
-  const { isBlocked, isOwner } = parseBetaConfig(env);
-  return { isBlocked, isOwner };
+  const { isBlocked, isOwner, maxUsers } = parseBetaConfig(env);
+  return { isBlocked, isOwner, signupCap: (email) => (isOwner(email) ? null : maxUsers) };
 }

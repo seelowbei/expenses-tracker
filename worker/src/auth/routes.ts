@@ -6,7 +6,8 @@ import { z } from "zod";
 import type { AppEnv } from "../app-env";
 import { normalizeEmail } from "../config/beta";
 import { nowIso } from "../db/client";
-import { users } from "../db/schema";
+import { users, type User } from "../db/schema";
+import { createUser } from "../db/users";
 import { cacheAccessToken, ensureFolder, googleConfig } from "../drive/access";
 import { DriveError, driveApi } from "../drive/client";
 import { log } from "../lib/log";
@@ -91,28 +92,20 @@ authRoutes.get("/google/callback", async (c) => {
   }
 
   const refreshTokenEnc = result.refreshToken ? await encryptToken(c.env.TOKEN_ENC_KEY, result.refreshToken) : undefined;
-  const user = await db
-    .insert(users)
-    .values({
-      id: crypto.randomUUID(),
-      googleSub: result.claims.sub,
-      email,
-      name: result.claims.name ?? null,
-      defaultCurrency: c.env.DEFAULT_CURRENCY || "SGD",
-      refreshTokenEnc: refreshTokenEnc ?? null,
-      driveStatus: "connected",
-      createdAt: nowIso(),
-    })
-    .onConflictDoUpdate({
-      target: users.googleSub,
-      set: {
-        email,
-        name: result.claims.name ?? null,
-        ...(refreshTokenEnc ? { refreshTokenEnc, driveStatus: "connected" as const } : {}),
-      },
-    })
-    .returning()
-    .get();
+  const name = result.claims.name ?? null;
+  const profile = { email, name, ...(refreshTokenEnc ? { refreshTokenEnc, driveStatus: "connected" as const } : {}) };
+  let user: User | undefined;
+  if (existing) user = await db.update(users).set(profile).where(eq(users.id, existing.id)).returning().get();
+  if (!user) {
+    // New, or deleted since the read above. Without a refresh token (that second case) a new account is useless.
+    if (!refreshTokenEnc) return fail("auth_expired");
+    user = await createUser(
+      db,
+      { id: crypto.randomUUID(), googleSub: result.claims.sub, email, name, defaultCurrency: c.env.DEFAULT_CURRENCY || "SGD", refreshTokenEnc, createdAt: nowIso() },
+      policy.signupCap(email),
+    );
+    if (!user) return fail("signup_full");
+  }
 
   cacheAccessToken(user.id, result.accessToken, result.expiresIn);
   try {
