@@ -5,7 +5,7 @@ Pulumi (TypeScript) for the **staging** and **production** environments. State l
 | Project | Folder | Provisions | Applied by |
 | --- | --- | --- | --- |
 | `expense-foundation` | [`foundation/`](./foundation) | D1 database `expense-<env>` (protected), queues `receipts-<env>` and `receipts-<env>-dlq` | You, manually, when it changes |
-| `expense-services` | [`services/`](./services) | Worker `expense-tracker-staging` / `expense-tracker` (production): bundle + `web/dist` assets, bindings and secrets, queue consumer, workers.dev or custom domain | CI on every deploy |
+| `expense-services` | [`services/`](./services) | Worker `expense-tracker-staging` / `expense-tracker` (production): bundle + `web/dist` assets, bindings and secrets, queue consumer, custom domain | CI on every deploy |
 
 Both projects have the stacks `staging` and `production`. `services` reads `foundation` outputs through a `StackReference` to the stack with the same name.
 
@@ -14,7 +14,7 @@ Everything stays on the Cloudflare Workers Free plan: no containers, R2, KV or D
 ## Prerequisites
 
 - Pulumi CLI, `pulumi login` (Pulumi Cloud)
-- `CLOUDFLARE_API_TOKEN` in your shell set to the **provisioning** token (Account: Workers Scripts, D1, Queues edit; plus Zone: Workers Routes edit for a custom domain), not the `wrangler dev` token. See the root README's "Cloudflare tokens".
+- `CLOUDFLARE_API_TOKEN` in your shell set to the **provisioning** token (Account: Workers Scripts, D1, Queues edit; plus Zone: Workers Routes edit on `cellow.space`), not the `wrangler dev` token. See the root README's "Cloudflare tokens".
 - `pnpm install` at the repo root
 
 ## First-time setup
@@ -37,19 +37,18 @@ Repeat with `production`.
 ```bash
 cd infrastructure/services
 pulumi stack init staging
-pulumi config set appOrigin https://expense-tracker-staging.<sub>.workers.dev -s staging
+pulumi config set appOrigin https://expenses-staging.cellow.space -s staging
+pulumi config set customDomain expenses-staging.cellow.space -s staging
+pulumi config set zoneName cellow.space -s staging
 pulumi config set --secret googleClientId <id> -s staging
 pulumi config set --secret googleClientSecret <secret> -s staging
 openssl rand -base64 32 | pulumi config set --secret tokenEncKey -s staging
 openssl rand -base64 32 | pulumi config set --secret sessionSecret -s staging
 ```
 
-For production, use the production OAuth client. To serve it on a custom domain instead of workers.dev:
+For production, use the production OAuth client and `expenses.cellow.space`. `appOrigin` must be `https://<customDomain>`; the program stops if they differ. Without `customDomain` the Worker is served on workers.dev.
 
-```bash
-pulumi config set customDomain expenses.example.com -s production
-pulumi config set zoneId <zone-id> -s production
-```
+Attaching the domain creates its DNS record and certificate, and fails if the hostname already has a CNAME. Before changing a domain, add `<origin>/auth/google/callback` to that environment's OAuth client. Cookies are per host, so users sign in again after a change.
 
 ## Deploying services
 

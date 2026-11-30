@@ -470,15 +470,15 @@ expense-tracker/
 | Env | URL | D1 | Queue | Google OAuth client | Provisioned by | Deploy trigger |
 | --- | --- | --- | --- | --- | --- | --- |
 | local | `localhost:8787` | Local SQLite (Miniflare) | Local | Dev client, redirect to localhost | — | `wrangler dev` |
-| staging | `expense-tracker-staging.<sub>.workers.dev` | `expense-staging` | `receipts-staging` | Dev client | Pulumi stacks `staging` | Merge (push) to `main` |
-| production | Custom domain, or `expense-tracker.<sub>.workers.dev` (Worker `expense-tracker`) | `expense-production` | `receipts-production` | Prod client | Pulumi stacks `production` | Published GitHub release, tag `v*` on `main` |
+| staging | `expenses-staging.cellow.space` | `expense-staging` | `receipts-staging` | Dev client | Pulumi stacks `staging` | Merge (push) to `main` |
+| production | `expenses.cellow.space` (Worker `expense-tracker`) | `expense-production` | `receipts-production` | Prod client | Pulumi stacks `production` | Published GitHub release, tag `v*` on `main` |
 
 **Pulumi projects**
 
 | Project | Resources | Outputs / inputs | Applied |
 | --- | --- | --- | --- |
 | `expense-foundation` | `D1Database` (protected), `Queue` receipts + DLQ | Exports account id, D1 id/name, queue id/name, DLQ name | Manually, on change |
-| `expense-services` | `WorkersScript` (bundle + `web/dist` assets + bindings), `QueueConsumer`, `WorkersScriptSubdomain`, optional `WorkersCustomDomain` | Reads foundation outputs via `StackReference` to the same stack name | CI on every deploy |
+| `expense-services` | `WorkersScript` (bundle + `web/dist` assets + bindings), `QueueConsumer`, `WorkersScriptSubdomain`, `WorkersCustomDomain` (workers.dev is turned off once it is attached) | Reads foundation outputs via `StackReference` to the same stack name | CI on every deploy |
 
 The `services` stack sets the deployed bindings: `AI`, `DB`, `RECEIPT_QUEUE`, `APP_ORIGIN`, `DEFAULT_CURRENCY`, `DRIVE_FOLDER_NAME` and the secrets. The queue consumer uses `batchSize: 1`, `maxRetries: 3` and the DLQ. The services stack also defines the Worker's daily Cron Trigger (`5 0 * * *`), which `wrangler.jsonc` mirrors locally under `triggers.crons`. With a batch size of 1, each receipt runs in its own invocation, so its CPU budget and failure stay separate from other receipts.
 
@@ -515,7 +515,7 @@ Wrangler is no longer the deployment source. It runs local dev, bundles the Work
 **Secrets**
 
 - Deployed (per stack, `pulumi config set --secret <key> -s <stack>` in `infrastructure/services`): `googleClientId`, `googleClientSecret`, `tokenEncKey` (32 random bytes, base64: `openssl rand -base64 32`) and `sessionSecret` (signs the OAuth state cookie). They become the Worker secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENC_KEY` and `SESSION_SECRET`.
-- Non-secret per stack: `appOrigin`, optional `customDomain` + `zoneId` (production).
+- Non-secret per stack: `appOrigin`, `customDomain` + `zoneName` (`appOrigin` must be `https://<customDomain>`).
 - Local: `worker/.dev.vars` (git-ignored) with the same names in upper case.
 
 **One-time setup**
@@ -524,9 +524,9 @@ Wrangler is no longer the deployment source. It runs local dev, bundles the Work
 2. Foundation: `pulumi config set accountId <id>` per stack, then `pulumi up -s staging` and `pulumi up -s production`. Copy each `d1DatabaseId` output into the matching `env` block of `wrangler.jsonc`.
 3. Workers AI: no license step for Gemma 4. Only to compare against Llama 3.2 in the eval, accept Meta's license once with `POST /api/dev/agree`.
 4. Google Cloud: create a project, enable the Drive API, and configure the OAuth consent screen (External; add both accounts as test users and leave it in Testing mode, since the test-user list is the access control). Use scopes `openid`, `email`, `profile`, `drive.file`.
-5. Create two OAuth Web clients (dev, prod) with redirect URIs `http://localhost:8787/auth/google/callback`, `https://expense-tracker-staging.<sub>.workers.dev/auth/google/callback` and the production origin's `/auth/google/callback`.
+5. Create two OAuth Web clients (dev, prod) with redirect URIs `http://localhost:8787/auth/google/callback`, `https://expenses-staging.cellow.space/auth/google/callback` and `https://expenses.cellow.space/auth/google/callback`.
 6. Services: set `appOrigin` and the secrets for each stack.
-7. GitHub environment secrets (`staging` and `production` environments): `CLOUDFLARE_API_TOKEN` (Account: Workers Scripts, D1, Queues edit; Zone: Workers Routes edit if a custom domain is used), `CLOUDFLARE_ACCOUNT_ID`, `PULUMI_ACCESS_TOKEN`.
+7. GitHub environment secrets (`staging` and `production` environments): `CLOUDFLARE_API_TOKEN` (Account: Workers Scripts, D1, Queues edit; Zone: Workers Routes edit on `cellow.space`), `CLOUDFLARE_ACCOUNT_ID`, `PULUMI_ACCESS_TOKEN`.
 
 **CI/CD (`.github/workflows/deploy.yml`)**
 
@@ -591,7 +591,7 @@ The biggest risk is extraction accuracy from the free open-source vision model. 
 - [ ] Personal-only, or open to other users? Decided: personal use for two people. No Google verification needed; OAuth app published as In production.
 - [ ] Multi-currency: store only, or convert to a home currency for totals? Decided: store only. Each entry keeps its original currency, there are no FX rates or conversion, and totals are grouped by currency (e.g. SGD 1,240.50 · MYR 86.00).
 - [ ] Scanned PDFs: v1 rejects them; is client-side page-to-image rendering needed for launch? Decided: deferred to a later stage. v1 shows an "upload a photo or screenshot instead" message for scanned PDFs.
-- [ ] Custom domain for prod: optional for personal use; the workers.dev URL works as a stable OAuth redirect URI.
+- [x] Custom domain: decided Nov 30, 2026. Staging on `expenses-staging.cellow.space`, production on `expenses.cellow.space`.
 - [ ] Shared or separate ledgers for the two users? Decided: separate. Each user has their own ledger, categories and Drive folder, all scoped by user\_id; the current schema needs no change.
 
 **Milestones**

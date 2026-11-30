@@ -10,7 +10,7 @@ Include what you found, how to reproduce it, and the impact you expect. You shou
 
 ## Scope
 
-- In scope: the code in this repository and the deployed Workers it builds (`*.workers.dev`).
+- In scope: the code in this repository and the deployed Workers it builds (`expenses.cellow.space` and `expenses-staging.cellow.space`).
 - Out of scope: denial of service or quota exhaustion against the Cloudflare Workers Free plan, automated scanner output without a working proof of concept, and issues in Cloudflare, Google or other third-party services.
 
 Never access, change or delete data that isn't yours while testing.
