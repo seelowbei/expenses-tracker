@@ -4,6 +4,7 @@ Nov 9, 2026
 
 **Revisions**
 
+- Nov 30, 2026 (public beta, planned; not in code until the matching task in `documents/Beta release plan.md` is done): production opens to the public, capped at 50 users; 5 upload or retry slots per user per Singapore day, unlimited for the owner; 3 manual retries per receipt; account deletion; a block list; separate Google Cloud projects for staging and production. See "Public beta".
 - Nov 11, 2026 (M3): the consumer itself sets `failed` on the last delivery (no DLQ consumer; the DLQ only catches crashed Workers, and the daily cron fails receipts left in `processing` for over an hour); post-validation reasons are stored in `receipts.review_reasons`; `POST /api/receipts/:id/retry` ships in M3; a failed queue send at upload parks the receipt for the cron; the cron also re-sends receipts queued longer than the queue's 24 h retention; a receipt whose Drive file was deleted can be uploaded again.
 - Nov 10, 2026 (M2): OAuth uses `oauth4webapi` instead of `arctic`, which npm marks as no longer supported; logout deletes all of the user's sessions; the resumable upload for files over 5 MB is deferred to M5 (until then `413 file_too_large`); the app never deletes, trashes or overwrites Drive files, so deleting a ledger entry keeps its file (was: optional `files.delete`).
 - Nov 10, 2026: capture the transaction time when the receipt prints one (`txn_time`); record Workers AI usage (tokens, estimated neurons) per model call in a new `ai_usage` table; extraction prompt and post-validation updated from the first M1 runs.
@@ -31,7 +32,7 @@ A web app where users sign in with Google, upload a receipt (image or PDF), and 
 
 - Target hosting cost of $0/month; $5/month Workers Paid is the first step up
 - No servers or containers: Workers, D1, Queues and Workers AI only
-- Google OAuth limited to non-sensitive scopes, so no security assessment is needed. Personal use: two users, enforced by keeping the OAuth consent screen in Testing mode with only them as test users
+- Google OAuth limited to non-sensitive scopes, so no security assessment is needed. Production is a public beta capped at 50 users; staging is limited to the owner and testers (see "Public beta")
 
 ## Architecture
 
@@ -301,14 +302,15 @@ All `/api/*` routes need a valid session cookie and are scoped to the session's 
 | GET | `/auth/google` | Start OAuth | 302 to Google |
 | GET | `/auth/google/callback` | Finish OAuth, create session | 302 to `/` |
 | POST | `/auth/logout` | Delete all of the user's sessions | 204 |
-| GET | `/api/me` | Profile, Drive status, default currency | 200 |
-| POST | `/api/receipts` | Multipart upload (≤ 5 MB) | 202 receipt / 409 duplicate |
+| GET | `/api/me` | Profile, Drive status, default currency; `uploads` slots (beta) | 200 |
+| DELETE | `/api/me` | Delete the account (beta) | 200 `{ googleRevoked }` |
+| POST | `/api/receipts` | Multipart upload (≤ 5 MB) | 202 receipt / 409 duplicate / 409 `retry_limit_reached` (beta) / 429 `daily_limit_reached` (beta) |
 | POST | `/api/receipts/resumable` | Start Drive resumable upload (> 5 MB) | 200 `{ receiptId, uploadUrl }` |
 | POST | `/api/receipts/:id/complete` | Confirm resumable upload, enqueue | 202 |
 | GET | `/api/receipts?status=&cursor=&limit=` | Paginated receipt metadata (polling and review inbox) | 200 |
 | GET | `/api/receipts/:id` | Owned receipt, entry ID and safe partial review draft | 200 |
 | POST | `/api/receipts/:id/review` | Create a missing entry and complete invalid-output review | 201 / 409 |
-| POST | `/api/receipts/:id/retry` | Re-enqueue a failed receipt that still has its Drive file | 202 / 409 `not_retryable` / 409 `reupload_required` |
+| POST | `/api/receipts/:id/retry` | Re-enqueue a failed receipt that still has its Drive file | 202 / 409 `not_retryable` / 409 `reupload_required` / 409 `retry_limit_reached` (beta) / 429 `daily_limit_reached` (beta) |
 | GET | `/api/ledger?from=&to=&category=` | Entries + totals by category/month | 200 |
 | GET | `/api/ledger/export?from=&to=&category=` | CSV download of every entry in the filtered range | 200 `text/csv` / 422 `export_too_large` |
 | PATCH | `/api/ledger/:id` | Edit fields / category | 200 |
@@ -318,6 +320,37 @@ All `/api/*` routes need a valid session cookie and are scoped to the session's 
 The UI polls `GET /api/receipts?status=queued,processing` every 3 s while anything is pending, and stops when nothing is.
 
 Ledger entries carry `txn_time` (`"HH:MM"` or `null`). `GET /api/ledger` orders entries by `txn_date` then `txn_time` (entries without a time last within their day), and `PATCH /api/ledger/:id` accepts `txn_time` (`"HH:MM"` or `null`) like any other field. AI usage has no API in v1; it is stored for later reporting and queried with `wrangler d1 execute` until then.
+
+### Public beta (November 30, 2026)
+
+Decided, not yet in code. Tasks, order and acceptance checks: `documents/Beta release plan.md`.
+
+**Configuration.** Optional in Pulumi, so a missing value restricts the app instead of failing a deploy. Missing or malformed values give the result in the last column. Emails are never committed: the repository is public.
+
+| Binding | Pulumi key | Kind | If unset |
+| --- | --- | --- | --- |
+| `OWNER_EMAIL` | `ownerEmail` | secret | Nobody is the owner |
+| `BLOCKED_EMAILS` | `blockedEmails` | secret, comma-separated | Nobody blocked |
+| `MAX_USERS` | `maxUsers` | plain text (production: 50) | 0: no new accounts |
+| `DAILY_UPLOAD_LIMIT` | `dailyUploadLimit` | plain text (5) | 0: no uploads except the owner's |
+
+Emails match case-insensitively against the Google-verified address stored at the last sign-in.
+
+**User cap.** The cap counts rows in `users`, so deleting an account frees its place. Existing users can always sign in. The owner counts but is never refused. New accounts are created by one conditional insert, so concurrent sign-ins cannot exceed the cap. A refusal is `signup_full`; it stores nothing and creates no Drive folder.
+
+**Blocking.** Blocked accounts get `account_blocked` at sign-in and on every `/api/*` request, which also ends their sessions. The queue consumer and the cron skip their receipts before any Drive or AI call.
+
+Every refused new sign-in revokes the Google grant it just received, best effort. The token goes in the POST body and is never logged.
+
+**Daily allowance.** Each accepted upload (file in Drive, receipt `queued`) and each manual retry uses one slot. Slots reset at 00:00 Singapore time (UTC+8). Failed uploads, duplicates, queue redeliveries and quota parking use none. Deleting an entry restores none. A receipt can be retried manually 3 times, including re-uploads after `drive_file_missing`. The owner has no daily limit, but the 3-retry cap applies.
+
+Usage is recorded in `usage_events`: `id`, `user_id` (cascade), `receipt_id` (set null), `kind` (`upload` | `retry`), `day` (`YYYY-MM-DD`, Singapore), `created_at`. Slots used are today's events plus in-flight uploads. Both limits are conditions inside the writes, and an event is written in the same batch as the status change it belongs to. `429 daily_limit_reached` carries `resetsAt`. `GET /api/me` returns `uploads: { limit, used, resetsAt }`, with `limit: null` for the owner.
+
+**Account deletion.** `DELETE /api/me` takes the strict body `{ "confirm": "DELETE" }`, with the usual session and Origin checks. One batch records the account in `deleted_accounts` and deletes the user; foreign keys cascade to everything else. The Worker then clears the cookie and cached access token and revokes the Google grant. A failed revoke does not undo the deletion and returns `googleRevoked: false`. Drive files stay with the user. An upload whose account has gone returns `401 account_deleted` and sends no message; a consumer in the same position acks.
+
+`deleted_accounts` holds `sub_hash` (an HMAC of the Google subject, keyed from `SESSION_SECRET` for this purpose only) and `expires_at` (the next Singapore midnight). Until then, signing up again is refused with `account_recently_deleted`, so deleting an account cannot reset the allowance. The daily cron purges expired rows.
+
+**Google projects.** Production keeps the current project, because `drive.file` access belongs to the project and moving it would lose existing receipt files. Staging and local use a second project whose consent screen stays in Testing.
 
 ### Ledger CSV export (November 19, 2026)
 
@@ -402,11 +435,13 @@ The two highest-value secrets are the users' Google refresh tokens. They are enc
 - **Prompt injection:** receipt text is treated as data. The model has no tools, its output goes only through Zod, and it can only choose from the user's existing categories.
 - **Logging:** log receipt ids, statuses and error codes only. Never log OCR text, amounts or tokens.
 - **AI usage rows:** `ai_usage` stores counts, model names, outcomes and error codes only, never prompts, replies or receipt content. It is scoped by `user_id` like everything else, and removed with the account.
-- **Account deletion:** `DELETE /api/me` (v1.1) removes D1 rows and revokes the Google token; Drive files stay with the user.
+- **Account deletion (beta):** `DELETE /api/me` removes D1 rows and revokes the Google token; Drive files stay with the user. See "Public beta". D1 Time Travel can still restore deleted rows for up to 7 days on the Free plan, which the privacy policy must say.
 - **Dev routes:** `/api/dev/*` (the M1 eval) has no session check, so it answers only when `DEV_ROUTES=true` (local wrangler vars, never Pulumi) and `APP_ORIGIN` is a loopback origin.
 - **ID token signature:** not verified. The ID token comes straight from Google's token endpoint over TLS in the code exchange, which OIDC Core 3.1.3.7 allows; `iss`, `aud`, `exp` and `iat` are still checked. Accepted.
-- **Rate limiting:** none on `/auth/*` or the API. Every `/api/*` route needs a session from a Google test user, and `/auth/google` only sets a short-lived state cookie. A rate-limit binding is outside the products this design allows (Workers, D1, Queues, Workers AI, static assets); Cloudflare's DDoS protection still applies. Accepted; revisit if the app opens beyond the two users.
-- **Who can sign in:** the consent screen stays in Testing mode, and Google lets only the project's test users authorize the app; everyone else is stopped on Google's own screen before the callback. Adding or removing a user is a Google Cloud Console change, with no deploy. The app has no allow-list of its own (decided Nov 19, 2026; it replaced the `ALLOWED_EMAILS` secret). Consequences, accepted: publishing the consent screen as In production would open sign-in to any Google account, so do not publish without first adding an app-side check; removing a test user stops new sign-ins but does not end existing sessions, so also delete that user's `sessions` rows; Testing mode expires refresh tokens after 7 days, so Drive disconnects weekly and the user reconnects.
+- **Rate limiting:** none on `/auth/*` or the API beyond the daily allowance. Every `/api/*` route except `/api/health` and the local-only dev routes needs a session, and `/auth/google` only sets a short-lived state cookie. A rate-limit binding is outside the products this design allows (Workers, D1, Queues, Workers AI, static assets); Cloudflare's DDoS protection still applies. For the public beta, one free-plan WAF rate-limiting rule on the zone is optional (plan, B4.5).
+- **Who can sign in:** the app has no email allow-list.
+  - **Staging and local:** their Google project stays in Testing, so Google lets only the owner and listed testers authorize. That list is the only gate: never publish this consent screen. Removing a tester does not end their sessions, so also add them to `BLOCKED_EMAILS`. Refresh tokens expire after 7 days, so testers reconnect weekly.
+  - **Production:** its project is published as In production, and any Google account can sign up until `MAX_USERS` is reached. Until the release with the cap and block list is live **and** staging has moved to its own project, it must stay in Testing: the code before that has no sign-up limit of its own.
 
 ## Limits, cost & failure handling
 
@@ -515,6 +550,7 @@ Wrangler is no longer the deployment source. It runs local dev, bundles the Work
 **Secrets**
 
 - Deployed (per stack, `pulumi config set --secret <key> -s <stack>` in `infrastructure/services`): `googleClientId`, `googleClientSecret`, `tokenEncKey` (32 random bytes, base64: `openssl rand -base64 32`) and `sessionSecret` (signs the OAuth state cookie). They become the Worker secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENC_KEY` and `SESSION_SECRET`.
+- Beta: optional secrets `ownerEmail` and `blockedEmails`, and plain `maxUsers` and `dailyUploadLimit` (see "Public beta").
 - Non-secret per stack: `appOrigin`, `customDomain` + `zoneName` (`appOrigin` must be `https://<customDomain>`).
 - Local: `worker/.dev.vars` (git-ignored) with the same names in upper case.
 
@@ -523,8 +559,8 @@ Wrangler is no longer the deployment source. It runs local dev, bundles the Work
 1. Pulumi: `pulumi login` (Pulumi Cloud), then `pulumi stack init staging` and `pulumi stack init production` in both `infrastructure/foundation` and `infrastructure/services`.
 2. Foundation: `pulumi config set accountId <id>` per stack, then `pulumi up -s staging` and `pulumi up -s production`. Copy each `d1DatabaseId` output into the matching `env` block of `wrangler.jsonc`.
 3. Workers AI: no license step for Gemma 4. Only to compare against Llama 3.2 in the eval, accept Meta's license once with `POST /api/dev/agree`.
-4. Google Cloud: create a project, enable the Drive API, and configure the OAuth consent screen (External; add both accounts as test users and leave it in Testing mode, since the test-user list is the access control). Use scopes `openid`, `email`, `profile`, `drive.file`.
-5. Create two OAuth Web clients (dev, prod) with redirect URIs `http://localhost:8787/auth/google/callback`, `https://expenses-staging.cellow.space/auth/google/callback` and `https://expenses.cellow.space/auth/google/callback`.
+4. Google Cloud: create two projects, one for production and one for staging and local. In each, enable the Drive API and configure the OAuth consent screen (External) with scopes `openid`, `email`, `profile`, `drive.file`. Staging's stays in Testing with the owner and testers as test users. Production's is published only at the end of the beta release plan (B5.5).
+5. Create one OAuth Web client in each project: staging and local with redirect URIs `http://localhost:8787/auth/google/callback` and `https://expenses-staging.cellow.space/auth/google/callback`; production with `https://expenses.cellow.space/auth/google/callback`.
 6. Services: set `appOrigin` and the secrets for each stack.
 7. GitHub environment secrets (`staging` and `production` environments): `CLOUDFLARE_API_TOKEN` (Account: Workers Scripts, D1, Queues edit; Zone: Workers Routes edit on `cellow.space`), `CLOUDFLARE_ACCOUNT_ID`, `PULUMI_ACCESS_TOKEN`.
 
@@ -571,7 +607,7 @@ jobs:
 
 **Migration rule:** additive only (new tables, nullable columns) in the same release as the code, because the migration runs before the new code is live. Drop or rename only in a later release. Use `wrangler d1 time-travel` to restore D1 to a point in time if a migration goes wrong.
 
-**Rollback:** re-run the Deploy run of the previous release (or revert on `main` for staging); Pulumi redeploys that build. In an emergency, `wrangler rollback --name <worker>` (`expense-tracker-staging` or `expense-tracker`) reverts within seconds, then the next `pulumi up` restores Pulumi as the source of truth. The D1 schema stays forward-compatible thanks to the additive rule.
+**Rollback:** re-run the Deploy run of the previous release (or revert on `main` for staging); Pulumi redeploys that build. In an emergency, `wrangler rollback --name <worker>` (`expense-tracker-staging` or `expense-tracker`) reverts within seconds, then the next `pulumi up` restores Pulumi as the source of truth. The D1 schema stays forward-compatible thanks to the additive rule. Once production's consent screen is published, never roll back to a release without the user cap (`v0.2.1` or earlier): set `maxUsers=0` instead.
 
 ## Risks, open questions & milestones
 
@@ -582,17 +618,18 @@ The biggest risk is extraction accuracy from the free open-source vision model. 
 | Vision model accuracy too low on local receipts | Users fix most entries by hand | 10-receipt regression eval; per-field edit rate from user corrections; `needs_review` flow; optional external model via AI Gateway |
 | Neuron cost per receipt higher than estimated | Free cap at fewer than 100 receipts/day | Measure in M1; track daily from `ai_usage`; cut repair calls with a stricter prompt; resize images harder; upgrade to Paid ($5) |
 | Free-plan CPU (10 ms) exceeded on upload | Error 1101 / failed uploads | Client-side resize; resumable upload straight to Drive for large files |
-| OAuth app kept in Testing mode (it is the access control) | Max 100 test users; 7-day refresh-token expiry, so a weekly Drive reconnect | Accepted for two users. Publishing to In production removes the access control, so it first needs an app-side allow-list |
+| Staging's OAuth project stays in Testing (it is the access control) | Max 100 test users; 7-day refresh-token expiry, so a weekly Drive reconnect | Accepted for testers. Production uses its own published project |
+| Public sign-ups | AI quota exhausted or abuse | 50-user cap, 5 slots a day, 3 retries per receipt, `BLOCKED_EMAILS`, neuron guard; `maxUsers=0` stops sign-ups |
 | User revokes Drive access or deletes files | Broken receipt links | D1 is source of truth; reconnect prompt; link marked unavailable |
 | Drive API Terms on storing app content in Drive | Policy issue at verification | Files are uploaded by the user into their own Drive; confirm wording before submitting |
 
 **Open questions**
 
-- [ ] Personal-only, or open to other users? Decided: personal use for two people. No Google verification needed; OAuth app published as In production.
+- [x] Personal-only, or open to other users? Decided Nov 30, 2026: public beta capped at 50 users (reverses personal use for two people).
 - [ ] Multi-currency: store only, or convert to a home currency for totals? Decided: store only. Each entry keeps its original currency, there are no FX rates or conversion, and totals are grouped by currency (e.g. SGD 1,240.50 · MYR 86.00).
 - [ ] Scanned PDFs: v1 rejects them; is client-side page-to-image rendering needed for launch? Decided: deferred to a later stage. v1 shows an "upload a photo or screenshot instead" message for scanned PDFs.
 - [x] Custom domain: decided Nov 30, 2026. Staging on `expenses-staging.cellow.space`, production on `expenses.cellow.space`.
-- [ ] Shared or separate ledgers for the two users? Decided: separate. Each user has their own ledger, categories and Drive folder, all scoped by user\_id; the current schema needs no change.
+- [ ] Shared or separate ledgers? Decided: separate. Each user has their own ledger, categories and Drive folder, all scoped by user\_id; the current schema needs no change.
 
 **Milestones**
 
@@ -600,4 +637,4 @@ The biggest risk is extraction accuracy from the free open-source vision model. 
 2. **M2 — Auth + Drive:** Google sign-in, encrypted refresh tokens, folder creation, upload to Drive.
 3. **M3 — Pipeline:** Queue consumer, validation, ledger writes (including `txn_time`), `ai_usage` rows for every AI call, retries/DLQ, invalid-output and AI-quota parking (`scheduled` cron), status polling.
 4. **M4 — Ledger UI:** category/month views (entries ordered by date and time), review and edit including time, categories, delete.
-5. **M5 — Hardening & prod:** CI/CD, prod env and domain, limits banners, privacy policy, OAuth consent screen kept in Testing mode with both accounts as test users.
+5. **M5 — Hardening & prod:** CI/CD, prod env and domain, limits banners, privacy policy, and the public beta (`documents/Beta release plan.md`).
