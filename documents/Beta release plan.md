@@ -1,6 +1,6 @@
 # Public beta release plan (50 users)
 
-Status: planned, Nov 30, 2026. D1–D23 decided. Task status is in the overview.
+Status: planned, Nov 30, 2026. D1–D30 decided. Task status is in the overview.
 
 ## Rules
 
@@ -16,7 +16,7 @@ Status: planned, Nov 30, 2026. D1–D23 decided. Task status is in the overview.
 | Owner | The account matching `OWNER_EMAIL` has no daily limit. The 3-retry cap and Workers AI's daily quota still apply |
 | Account deletion | Removes all D1 data, revokes Google access, keeps Drive files |
 
-## Decisions (D1–D5: Nov 30, 2026; D6–D23: Dec 1, 2026)
+## Decisions (D1–D5: Nov 30, 2026; D6–D30: Dec 1, 2026)
 
 | # | Question | Decision |
 | --- | --- | --- |
@@ -43,6 +43,13 @@ Status: planned, Nov 30, 2026. D1–D23 decided. Task status is in the overview.
 | D21 | Delete when the refresh token cannot be decrypted? | Yes, with `googleRevoked: false` and a link to Google's permissions page |
 | D22 | Where is Sign out? | In the account menu, with Delete account |
 | D23 | The account is deleted after the last check before the first AI call? | That call and its repair call may still run. Nothing from them is stored |
+| D24 | How do the public pages name the operator? | As the owner of the GitHub repository `seelowbei/expenses-tracker` |
+| D25 | How can people make contact? | The public issue tracker for now. A private channel is added before B5.5 (B5.7) |
+| D26 | State Google's Limited Use compliance? | Yes, on the privacy page. Using Google user data in a new way needs notice and consent first |
+| D27 | Show the 50 and 5 on the sign-in page and terms? | No: they say only that accounts and daily uploads are limited |
+| D28 | `/Privacy` and `/Terms` with capitals? | The SPA redirects them to the exact path |
+| D29 | Clicking Sign in during Error 1027? | Accepted: Cloudflare's own page shows |
+| D30 | A 429 that names no Cloudflare code? | Shown as busy. A WAF rule (B4.5) could cause one |
 
 ## Design
 
@@ -124,8 +131,9 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B5.2 | Staging check of every rule | B5.1 | To do |
 | B5.3 (you) | Set production config with `maxUsers=5` | B5.2 | To do |
 | B5.4 (you) | Publish `v0.3.0` and check owner access | B5.3 | To do |
-| B5.5 (you) | Publish the production consent screen | B0.4, B5.4 | To do |
+| B5.5 (you) | Publish the production consent screen | B0.4, B5.4, B5.7 | To do |
 | B5.6 (you) | Set `maxUsers=50`, redeploy, watch daily for a week | B5.5 | To do |
+| B5.7 (you) | Choose a private contact for the public pages; needed before B5.5 | B4.1 | To do |
 
 ### B0 — Foundations
 
@@ -169,7 +177,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 ### B4 — Public readiness (parallel with B2 and B3)
 
 - [x] **B4.1** Public `/privacy` and `/terms` pages, linked from sign-in. Cover: data stored, Workers AI and Google Drive processing, retention, deletion, D1 Time Travel (backups keep deleted data up to 7 days), the D3 hash, contact.
-- [x] **B4.2** Sign-in page: beta notice, 50-user cap, 5 a day, Singapore reset, AI results need checking.
+- [x] **B4.2** Sign-in page: beta notice, limited places and daily uploads without numbers (D27), Singapore reset, AI results need checking.
 - [x] **B4.3** Neuron guard: park non-owner receipts near 9,500/day. Deleting an account removes its `ai_usage`, so this sum can read low; the existing quota error stays the backstop.
 - [x] **B4.4** "Service busy" banner for Error 1027.
 - [ ] **B4.5** *(you, optional)* One free-plan WAF rate-limiting rule on `/api/*` and `/auth/*`. Free counts by IP over 10 s only, so set it loosely. The spec's "no rate limiting" was accepted for two users and says to revisit.
@@ -180,8 +188,9 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [ ] **B5.2** Staging check with a low `maxUsers`: cap, limit, owner, retry cap and slots, blocking, deletion, sign-up again. Use a throwaway tester for deletion.
 - [ ] **B5.3** *(you)* Set production config: `ownerEmail`, `dailyUploadLimit=5`, and `maxUsers=5`. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
 - [ ] **B5.4** *(you)* Publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed). Sign in as owner and confirm unlimited uploads.
-- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 is done and the release is live. Never publish the staging one. Complete brand verification if the name and logo should show.
+- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 and B5.7 are done and the release is live. Never publish the staging one. Complete brand verification if the name and logo should show.
 - [ ] **B5.6** *(you)* Set `maxUsers=50` and redeploy. Watch errors, neurons, CPU and DLQ daily for the first week.
+- [ ] **B5.7** *(you)* Before B5.5: choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. It must be in the release that is live at B5.5.
 
 **Rollback:** set `maxUsers=0` to stop sign-ups while existing users keep working. Do **not** redeploy `v0.2.1` once the consent screen is public: it has no cap or blocking. If the app must close entirely, set the production consent screen back to Testing and stop new sign-ups first; existing sessions stay valid until they expire or are deleted.
 
