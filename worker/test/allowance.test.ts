@@ -1,12 +1,15 @@
 // Daily slots and the retry cap (spec, "Daily allowance"), through the API against real D1. Limit 5 (vitest.config.ts).
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STALE_UPLOAD_MS } from "../src/db/allowance";
+import { accessPolicy } from "../src/auth/access-policy";
+import { retryFailed, STALE_UPLOAD_MS } from "../src/db/allowance";
 import { ledgerEntries, receipts, usageEvents, users } from "../src/db/schema";
 import { cacheAccessToken, clearAccessTokenCache } from "../src/drive/access";
 import type { Bindings } from "../src/env";
 import { nextSingaporeMidnight, singaporeDay } from "../src/lib/singapore-day";
-import { db, d1WithHook, fakeGoogle, fakeQueue, json, makeApp, ORIGIN, requestWithEnv, seedUser, UPLOAD_URL } from "./helpers";
+import { runParkCron } from "../src/pipeline/cron";
+import { processReceipt } from "../src/pipeline/process";
+import { bindings, db, d1WithHook, downloadUrl, fakeGoogle, fakeQueue, json, makeApp, ORIGIN, requestWithEnv, seedUser, UPLOAD_URL } from "./helpers";
 
 const OWNER = "owner@example.com";
 // 23:30 in Singapore, 15:30 UTC: the Singapore midnight is next, and the UTC one is not.
@@ -356,5 +359,191 @@ describe("POST /api/receipts allowance", () => {
     expect(await events(t.user.id)).toHaveLength(0);
     expect(singaporeDay(NOW)).toBe(TODAY);
     expect(nextSingaporeMidnight(NOW)).toBe(RESETS_AT);
+  });
+});
+
+describe("POST /api/receipts/:id/retry allowance", () => {
+  const failed = async (userId: string, set: Partial<typeof receipts.$inferInsert> = {}) => {
+    const id = crypto.randomUUID();
+    await db().insert(receipts).values({ id, userId, driveFileId: "f", mimeType: "image/jpeg", sizeBytes: 1, sha256: id, status: "failed", error: "ai_error", createdAt: "2026-11-20T00:00:00.000Z", ...set });
+    return id;
+  };
+  const row = (id: string) => db().select().from(receipts).where(eq(receipts.id, id)).get();
+
+  it.each([["a user", "alice@example.com"], ["the owner", OWNER]])("allows %s three retries of a receipt and refuses the fourth", async (_, email) => {
+    const t = await setup({ email });
+    const id = await failed(t.user.id);
+    for (let i = 0; i < 3; i++) {
+      expect((await t.retry(id)).status).toBe(202);
+      await fail(id, "ai_error");
+    }
+    const before = await row(id);
+    await expectRetryLimit(await t.retry(id), id);
+    expect(await row(id)).toEqual(before);
+    expect((await events(t.user.id)).map((e) => [e.kind, e.day, e.receiptId])).toEqual(Array(3).fill(["retry", TODAY, id]));
+    expect(t.queue.sent).toHaveLength(3);
+    // The cap is per receipt, and does not reset at midnight.
+    expect((await t.retry(await failed(t.user.id))).status).toBe(202);
+    vi.setSystemTime(new Date(RESETS_AT));
+    await expectRetryLimit(await t.retry(id), id);
+  });
+
+  it("shares the cap with drive_file_missing re-uploads, in both directions", async () => {
+    const t = await setup({ email: OWNER });
+    const bytes = jpeg();
+    const id = await receiptId(await t.upload(bytes));
+    for (const error of ["ai_error", "drive_file_missing", "ai_error"]) {
+      pass();
+      await fail(id, error);
+      expect((await (error === "ai_error" ? t.retry(id) : t.upload(bytes))).status).toBe(202);
+    }
+    await fail(id, "ai_error");
+    await expectRetryLimit(await t.retry(id), id);
+    await fail(id, "drive_file_missing");
+    await expectRetryLimit(await t.upload(bytes), id);
+  });
+
+  it("refuses a retry with no slot left, then allows it the next day", async () => {
+    const t = await setup();
+    await addEvents(t.user.id, 5);
+    const id = await failed(t.user.id);
+    const before = await row(id);
+    await expectLimit(await t.retry(id));
+    expect(await row(id)).toEqual(before);
+    expect(t.queue.sent).toHaveLength(0);
+    vi.setSystemTime(new Date(RESETS_AT));
+    expect((await t.retry(id)).status).toBe(202);
+    expect((await events(t.user.id)).at(-1)).toMatchObject({ kind: "retry", day: "2026-12-02" });
+  });
+
+  it("reports the retry cap first when both limits are reached: waiting will not help", async () => {
+    const t = await setup();
+    const id = await failed(t.user.id);
+    await addEvents(t.user.id, 3, { kind: "retry", receiptId: id });
+    await addEvents(t.user.id, 2);
+    await expectRetryLimit(await t.retry(id), id);
+  });
+
+  it("uses one slot and sends one message for a double click", async () => {
+    const t = await setup();
+    const id = await failed(t.user.id);
+    expect(statuses(await Promise.all(Array.from({ length: 5 }, () => t.retry(id))))).toEqual([202, 409, 409, 409, 409]);
+    expect(await events(t.user.id)).toHaveLength(1);
+    expect(t.queue.sent).toHaveLength(1);
+  });
+
+  it("uses one slot when the second click lands just before the first one's write", async () => {
+    const t = await setup();
+    const id = await failed(t.user.id);
+    let raced = false;
+    const DB = d1WithHook(/^insert into "usage_events"/i, async () => {
+      if (raced) return;
+      raced = true;
+      expect((await t.retry(id)).status).toBe(202);
+    });
+    const res = await t.retry(id, requestWithEnv(t.app, { ...t.env, DB }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "not_retryable", receiptId: id });
+    expect(await events(t.user.id)).toHaveLength(1);
+  });
+
+  it("does not re-queue a receipt that stopped being retryable, such as a file now missing from Drive", async () => {
+    const t = await setup();
+    const id = await failed(t.user.id);
+    const DB = d1WithHook(/^insert into "usage_events"/i, () => fail(id, "drive_file_missing").then(() => {}));
+    expect((await t.retry(id, requestWithEnv(t.app, { ...t.env, DB }))).status).toBe(409);
+    expect(await row(id)).toMatchObject({ status: "failed", error: "drive_file_missing" });
+    expect(await events(t.user.id)).toHaveLength(0);
+  });
+
+  it("gives the last slot to one of several receipts retried at once", async () => {
+    const t = await setup();
+    await addEvents(t.user.id, 4);
+    const ids = await Promise.all([1, 2, 3].map(() => failed(t.user.id)));
+    expect(statuses(await Promise.all(ids.map((id) => t.retry(id))))).toEqual([202, 429, 429]);
+    expect(await events(t.user.id)).toHaveLength(5);
+    expect(t.queue.sent).toHaveLength(1);
+  });
+
+  it("gives the last slot to an upload or a retry, not both", async () => {
+    const t = await setup();
+    await addEvents(t.user.id, 4);
+    const id = await failed(t.user.id);
+    expect(statuses(await Promise.all([t.upload(jpeg()), t.retry(id)]))).toEqual([202, 429]);
+    expect(await events(t.user.id)).toHaveLength(5);
+  });
+
+  it("refuses a retry while an upload in flight holds the last slot", async () => {
+    const t = await setup();
+    await addEvents(t.user.id, 4);
+    await failed(t.user.id, { status: "uploading", driveFileId: null, error: null, createdAt: NOW.toISOString() });
+    await expectLimit(await t.retry(await failed(t.user.id)));
+  });
+
+  it("does not limit the owner's retries by day, and records them", async () => {
+    const t = await setup({ email: OWNER });
+    await addEvents(t.user.id, 5);
+    expect((await t.retry(await failed(t.user.id))).status).toBe(202);
+    expect(await events(t.user.id)).toHaveLength(6);
+  });
+
+  it("allows only the owner's retries when the limit is missing", async () => {
+    const env = { DAILY_UPLOAD_LIMIT: undefined };
+    const t = await setup({ env });
+    await expectLimit(await t.retry(await failed(t.user.id)));
+    const owner = await setup({ email: OWNER, env });
+    expect((await owner.retry(await failed(owner.user.id))).status).toBe(202);
+  });
+
+  it("uses no slot for refused retries, and never touches another user's receipt", async () => {
+    const t = await setup();
+    const bob = await seedUser({ email: "bob@example.com" });
+    const theirs = await failed(bob.id);
+    expect((await t.retry(theirs)).status).toBe(404);
+    expect(await retryFailed(db(), t.user.id, theirs, 5, NOW)).toBe("not_retryable");
+    expect(await row(theirs)).toMatchObject({ status: "failed" });
+    for (const set of [{ error: "unsupported_scanned_pdf" }, { error: "drive_file_missing" }, { driveFileId: null }, { status: "done" as const }]) {
+      const id = await failed(t.user.id, set);
+      expect((await t.retry(id)).status).toBe(409);
+      expect(await retryFailed(db(), t.user.id, id, 5, NOW)).toBe("not_retryable");
+    }
+    expect(await events(t.user.id)).toHaveLength(0);
+    expect(await events(bob.id)).toHaveLength(0);
+  });
+
+  it("keeps the slot when the queue refuses the message: the receipt is parked for the cron", async () => {
+    const t = await setup();
+    t.queue.state.failing = true;
+    const id = await failed(t.user.id);
+    expect((await t.retry(id)).status).toBe(202);
+    expect(await row(id)).toMatchObject({ status: "queued", error: "queue_unavailable" });
+    expect(await events(t.user.id)).toHaveLength(1);
+  });
+
+  it("uses nothing for queue redeliveries, quota parking and the cron", async () => {
+    const t = await setup();
+    const id = await receiptId(await t.upload(jpeg()));
+    const fileId = (await row(id))!.driveFileId!;
+    t.google.set(downloadUrl(fileId), () => new Response(new Uint8Array([0xff, 0xd8, 0xff])));
+    const deliver = (error: string, delivery: number) =>
+      processReceipt(
+        { db: db(), env: bindings(t.env), app: { fetch: t.google.fetch }, now: () => new Date(), ai: { run: async () => { throw new Error(error); }, toMarkdown: async () => { throw new Error("unused"); } } },
+        { receiptId: id, userId: t.user.id }, delivery,
+      );
+    expect(await deliver("busy", 1)).toMatchObject({ action: "retry" });
+    expect(await deliver("busy", 2)).toMatchObject({ action: "retry" });
+    expect(await deliver("4006: you have used up your daily free allocation of 10,000 neurons", 3)).toEqual({ action: "ack" });
+    expect(await row(id)).toMatchObject({ status: "queued", error: "ai_quota", retryAfter: "2026-12-02T00:05:00.000Z" });
+    await runParkCron(db(), t.queue.queue, accessPolicy(t.env), new Date("2026-12-02T00:05:00.000Z"));
+    expect(await row(id)).toMatchObject({ status: "queued", retryAfter: null });
+    expect(await deliver("busy", 4)).toEqual({ action: "ack" });
+    expect(await row(id)).toMatchObject({ status: "failed", error: "ai_error" });
+    expect(await events(t.user.id)).toHaveLength(1);
+    // None of those counted towards the cap either.
+    for (let i = 0; i < 3; i++) {
+      expect((await t.retry(id)).status).toBe(202);
+      await fail(id, "ai_error");
+    }
+    await expectRetryLimit(await t.retry(id), id);
   });
 });

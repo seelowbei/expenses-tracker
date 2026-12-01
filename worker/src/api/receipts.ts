@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { AppEnv } from "../app-env";
 import { accessPolicy } from "../auth/access-policy";
 import { clearSessionCookie } from "../auth/session";
-import { acceptUpload, failUpload, restartUpload, startUpload, type Refusal } from "../db/allowance";
+import { acceptUpload, failUpload, restartUpload, retryFailed, startUpload, type Refusal } from "../db/allowance";
 import { RECEIPT_STATUSES, receipts, type Receipt } from "../db/schema";
 import { DriveDisconnectedError, ensureFolder, withDrive } from "../drive/access";
 import { DriveError } from "../drive/client";
@@ -199,14 +199,10 @@ receiptRoutes.post("/:id/retry", async (c) => {
   if (!existing.driveFileId || existing.error === "drive_file_missing") {
     return c.json({ error: "reupload_required", receiptId: id }, 409);
   }
-  // Conditional, so two clicks send one message.
-  const claimed = await db
-    .update(receipts)
-    .set({ status: "queued", error: null, retryAfter: null })
-    .where(and(scope, eq(receipts.status, "failed")))
-    .returning()
-    .get();
-  if (!claimed) return c.json({ error: "not_retryable", receiptId: id }, 409);
+  const now = new Date();
+  const result = await retryFailed(db, user.id, id, accessPolicy(c.env).dailyLimit(user.email), now);
+  if (result === "not_retryable") return c.json({ error: result, receiptId: id }, 409);
+  if (result !== "queued") return refuse(c, result, id, now);
   await enqueueOrPark(c.env.RECEIPT_QUEUE, db, { receiptId: id, userId: user.id });
   const saved = await db.select().from(receipts).where(scope).get();
   log("receipt_retry", { receiptId: id, status: saved!.status });

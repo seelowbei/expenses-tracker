@@ -1,6 +1,7 @@
 import { skipToken, useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ReceiptListItem } from "../../worker/src/contracts/review";
+import { retryMessage } from "./allowance";
 import { ApiError, getMe, listReceipts, logout, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
 import { prepareFile, PrepareError } from "./prepare";
 import { ReviewInbox } from "./ledger/ReviewInbox";
@@ -302,8 +303,7 @@ function ReceiptRow({ r }: { r: ReceiptListItem }) {
   const type = r.mimeType === "application/pdf" ? "PDF" : "Image";
   const { label, detail } = statusText(r);
   const canRetry = r.status === "failed" && !!r.driveLink && !(r.error && NO_RETRY.has(r.error));
-  const retryError =
-    retry.error instanceof ApiError && retry.error.code === "reupload_required" ? "Upload the file again" : retry.error ? "Retry failed" : null;
+  const retryError = retryMessage(retry.error);
   return (
     <li className="py-2.5 text-sm">
       <div className="flex items-start justify-between gap-3">
@@ -339,6 +339,10 @@ function uploadMessage(e: unknown): string {
     switch (e.code) {
       case "duplicate_receipt":
         return "Already uploaded";
+      case "daily_limit_reached":
+        return "Daily limit reached";
+      case "retry_limit_reached":
+        return "All 3 retries used";
       case "file_too_large":
         return "Too large (5 MB max for now)";
       case "unsupported_type":

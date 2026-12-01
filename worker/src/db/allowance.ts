@@ -1,7 +1,7 @@
 // The daily allowance and the per-receipt retry cap (spec, "Daily allowance"). Every limit is a condition inside
 // the write that uses it, so parallel requests cannot exceed it. `limit` null: no daily limit (the owner).
 // Each write shares a batch (one transaction) with the read that explains a refusal, so the two cannot disagree.
-import { and, eq, exists, gte, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, gte, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { singaporeDay } from "../lib/singapore-day";
 import type { AllowedMime } from "../lib/sniff";
 import type { Db } from "./client";
@@ -116,4 +116,30 @@ export async function acceptUpload(db: Db, r: Receipt, drive: { id: string; link
 /** Frees the slot the upload held. A later attempt that took the receipt over is left alone. */
 export async function failUpload(db: Db, r: Receipt, error: string): Promise<void> {
   await db.update(receipts).set({ status: "failed", error }).where(attempt(r));
+}
+
+/** Records a retry and re-queues the failed receipt, together. Of two clicks, only one gets a slot. */
+export async function retryFailed(db: Db, userId: string, receiptId: string, limit: number | null, now: Date):
+  Promise<"queued" | "not_retryable" | "retry_limit_reached" | "daily_limit_reached"> {
+  const owned = and(eq(receipts.id, receiptId), eq(receipts.userId, userId));
+  const retryable = and(
+    owned,
+    eq(receipts.status, "failed"),
+    isNotNull(receipts.driveFileId),
+    sql`${receipts.error} IS NOT 'unsupported_scanned_pdf'`,
+    sql`${receipts.error} IS NOT 'drive_file_missing'`,
+  );
+  const retries = retriesUsed(db, userId, receiptId);
+  const eligible = db.select({ id: receipts.id }).from(receipts).where(retryable);
+  const [recorded, , [state]] = await db.batch([
+    db.insert(usageEvents).select(
+      sql`SELECT ${crypto.randomUUID()}, ${userId}, ${receiptId}, 'retry', ${singaporeDay(now)}, ${now.toISOString()} WHERE ${and(exists(eligible), sql`${retries} < ${MAX_RETRIES_PER_RECEIPT}`, slotLeft(db, userId, limit, now))}`,
+    ).returning({ id: usageEvents.id }),
+    // changes() is the insert just above: nothing is queued without a slot.
+    db.update(receipts).set({ status: "queued", error: null, retryAfter: null }).where(and(owned, sql`changes() = 1`)),
+    db.select({ retries: retries.as("retries") }).from(receipts).where(retryable),
+  ]);
+  if (recorded.length) return "queued";
+  if (!state) return "not_retryable";
+  return state.retries >= MAX_RETRIES_PER_RECEIPT ? "retry_limit_reached" : "daily_limit_reached";
 }
