@@ -127,13 +127,14 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.3 | AI quota guard | – | Done |
 | B4.4 | "Service busy" banner | – | Done |
 | B4.5 (you, optional) | Cloudflare rate-limiting rule | – | To do |
-| B5.1 | Full tests, security review, `pulumi preview` | B0–B4 | To do |
-| B5.2 | Staging check of every rule | B5.1 | To do |
-| B5.3 (you) | Set production config with `maxUsers=5` | B5.2 | To do |
-| B5.4 (you) | Publish `v0.3.0` and check owner access | B5.3 | To do |
-| B5.5 (you) | Publish the production consent screen | B0.4, B5.4, B5.7 | To do |
-| B5.6 (you) | Set `maxUsers=50`, redeploy, watch daily for a week | B5.5 | To do |
-| B5.7 (you) | Choose a private contact for the public pages; needed before B5.5 | B4.1 | To do |
+| B5.7 (you choose) | Private contact on the public pages | B4.1 | To do |
+| B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4, B5.7 | To do |
+| B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
+| B5.3 (you) | Confirm production config | B5.2 | To do |
+| B5.4 (you) | Publish `v0.3.0` and check it | B5.3 | To do |
+| B5.5 (you) | Publish the production consent screen | B0.4, B5.4, B5.7, B4.5 decided | To do |
+| B5.8 (you) | Check with someone outside the test list, for a few days | B5.5 | To do |
+| B5.6 (you) | Release `maxUsers=50` (`v0.3.1`), watch daily for a week | B5.8 | To do |
 
 ### B0 — Foundations
 
@@ -182,21 +183,38 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [x] **B4.4** "Service busy" banner for Error 1027.
 - [ ] **B4.5** *(you, optional)* One free-plan WAF rate-limiting rule on `/api/*` and `/auth/*`. Free counts by IP over 10 s only, so set it loosely. The spec's "no rate limiting" was accepted for two users and says to revisit.
 
-### B5 — Release (last)
+### B5 — Release (last, in this order)
 
-- [ ] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B3.
-- [ ] **B5.2** Staging check with a low `maxUsers`: cap, limit, owner, retry cap and slots, blocking, deletion, sign-up again. Use a throwaway tester for deletion.
-- [ ] **B5.3** *(you)* Set production config: `ownerEmail`, `dailyUploadLimit=5`, and `maxUsers=5`. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
-- [ ] **B5.4** *(you)* Publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed). Sign in as owner and confirm unlimited uploads.
-- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 and B5.7 are done and the release is live. Never publish the staging one. Complete brand verification if the name and logo should show.
-- [ ] **B5.6** *(you)* Set `maxUsers=50` and redeploy. Watch errors, neurons, CPU and DLQ daily for the first week.
-- [ ] **B5.7** *(you)* Before B5.5: choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. It must be in the release that is live at B5.5.
+- [ ] **B5.7** *(you choose)* Choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
+- [ ] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B4. Merge any update to the deploy workflow's actions before B5.2 or after B5.6, not in between: CI does not run a real deploy with them.
+- [ ] **B5.2** Staging check. Plan two days: signing up again is blocked until midnight SGT. Each settings change needs a staging deploy. Use a throwaway tester for deletion, which also ends that tester's local Drive access.
+  - Settings: cap (`maxUsers` at the current user count), daily limit, owner unlimited, blocking and unblocking.
+  - Days: slots reset at midnight SGT; deletion, refused the same day, then signing up again.
+  - Retry cap: upload a damaged PDF (a text file that starts with `%PDF-`, saved as `.pdf`), which should fail with `pdf_conversion_failed`. Then use Retry three times: four slots used, and a fourth Retry is refused. If it fails with `unsupported_scanned_pdf` instead, it cannot be retried: try another damaged file.
+  - Drive disconnected, then reconnected. `/privacy`, `/terms`, `/Privacy` and the sign-in page.
+  - CPU time of sign-in, uploads, retries, deletion and the queue consumer in the Cloudflare dashboard, against 10 ms.
+  - Rehearse the [kill switch](../infrastructure/README.md#kill-switch-public-beta), including the by-hand way, and restore the settings.
+  - Covered by automated tests only: the neuron guard, Error 1027, and re-uploading after `drive_file_missing` (the file would have to be deleted in the seconds before processing).
+- [ ] **B5.3** *(you)* Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
+- [ ] **B5.4** *(you)* Note the time (the point to restore D1 to), then publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
+  *Done when:* migrations `0004` and `0005` are applied, existing ledgers and receipts still open, the owner has no daily limit, the second user has 5 slots, and the user count is known and below 5.
+- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 and B5.7 are done, the release is live and B4.5 is done or skipped. Never publish the staging one.
+  - First confirm that the console lists `drive.file` as non-sensitive. If not, stop.
+  - Brand verification is optional; without it Google shows the domain, not the name and logo. It needs a verified domain, a home page that is not only a login page, and a privacy policy on the same domain. It typically takes 2–3 business days, and the result lapses if not published within 7 days.
+  - Existing users then sign out and in again: tokens issued in Testing may still expire after 7 days.
+- [ ] **B5.8** *(you)* For a few days before B5.6, with a Google account outside the test list: sign up, upload, export, delete. Fill the 5 places, or lower `maxUsers`, and check that the next person gets `signup_full` and that the app is gone from their Google connections.
+  *Done when:* all of that works, and B5.6's checks have passed every day.
+- [ ] **B5.6** *(you)* Set `maxUsers=50` on the production stack, merge it, and publish `v0.3.1`. Re-running `v0.3.0` would deploy 5 again. Check daily for the first week:
+  - Neurons: measured use averages under 38 per extraction run (9,500 ÷ 250), by the Cloudflare dashboard.
+  - CPU: no request over 10 ms or Error 1102. No unexplained `unhandled_error` in the logs.
+  - Queue: `receipts-production-dlq` is empty. Nothing consumes it, and the Free plan drops its messages after 24 hours.
+  - If any fails, set `maxUsers=0` until it is understood.
 
-**Rollback:** set `maxUsers=0` to stop sign-ups while existing users keep working. Do **not** redeploy `v0.2.1` once the consent screen is public: it has no cap or blocking. If the app must close entirely, set the production consent screen back to Testing and stop new sign-ups first; existing sessions stay valid until they expire or are deleted.
+**Rollback:** set `maxUsers=0` to stop sign-ups while existing users keep working. Set `dailyUploadLimit=0` as well to stop everyone's uploads and retries except the owner's. Both are in the [kill switch](../infrastructure/README.md#kill-switch-public-beta) procedure. Do **not** redeploy `v0.2.1` once the consent screen is public: it has no cap or blocking. If the app must close entirely, set the production consent screen back to Testing and stop new sign-ups first; existing sessions stay valid until they expire or are deleted.
 
 ## Verified and not verified
 
 - Verified on SQLite with the current migrations: cascade delete leaves no rows; the capped insert refuses when full.
 - Confirmed in Google and Cloudflare docs: non-sensitive scopes need no mandatory verification; Testing mode has a 100-user list and 7-day expiry; Workers Free 100,000 requests/day and 10 ms CPU; D1 Time Travel 7 days; one WAF rule on Free.
-- **To check:** that the console lists `drive.file` as non-sensitive; privacy-policy and domain requirements for brand verification.
+- **To check (B5.5):** that the console lists `drive.file` as non-sensitive, and whether tokens issued in Testing outlive publishing. Brand verification requirements were read in Google's docs as search extracts on Dec 1, 2026.
 - **To check:** revoking a token appears to remove the grant for the **whole Google Cloud project**. Separate projects (D1) keep staging deletions from affecting production either way. Also check in B0.4 what Google returns for an old refresh token used with a new client.
