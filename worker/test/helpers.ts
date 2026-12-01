@@ -152,6 +152,43 @@ export function d1WithHook(sql: RegExp, before: () => Promise<void>): D1Database
   });
 }
 
+/** The test D1 database, rejecting every query after `max`, like D1's per-invocation limit. A batch counts as one query. */
+export function d1WithQueryLimit(max: number) {
+  const usage = { queries: 0 };
+  const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
+  const count = () => {
+    if (++usage.queries > max) throw new Error("too many queries in one invocation");
+  };
+  const counted = (stmt: D1PreparedStatement): D1PreparedStatement => {
+    const proxy = new Proxy(stmt, {
+      get(target, prop) {
+        if (prop === "bind") return (...values: unknown[]) => counted(target.bind(...values));
+        const value = passThrough(target, prop);
+        if (!RUN_METHODS.has(prop)) return value;
+        return async (...args: unknown[]) => {
+          count();
+          return (value as (...args: unknown[]) => Promise<unknown>)(...args);
+        };
+      },
+    });
+    originals.set(proxy, stmt);
+    return proxy;
+  };
+  const d1 = new Proxy(env.DB, {
+    get(target, prop) {
+      if (prop === "prepare") return (query: string) => counted(target.prepare(query));
+      if (prop === "batch") {
+        return async (stmts: D1PreparedStatement[]) => {
+          count();
+          return target.batch(stmts.map((stmt) => originals.get(stmt) ?? stmt));
+        };
+      }
+      return passThrough(target, prop);
+    },
+  });
+  return { d1, usage };
+}
+
 export async function seedUser(opts: { email?: string; refreshToken?: string | null; driveFolderId?: string | null; driveStatus?: "connected" | "disconnected" } = {}) {
   const id = crypto.randomUUID();
   const refreshToken = opts.refreshToken === undefined ? `rt-${id}` : opts.refreshToken;
