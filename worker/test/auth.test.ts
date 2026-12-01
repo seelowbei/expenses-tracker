@@ -226,6 +226,7 @@ describe("GET /api/me", () => {
       defaultCurrency: "SGD",
       driveStatus: "connected",
       driveFolderLink: "https://drive.google.com/drive/folders/f1",
+      uploads: { limit: 5, used: 0, resetsAt: expect.stringMatching(/T16:00:00\.000Z$/) },
     });
     expect(id).toBeTruthy();
   });

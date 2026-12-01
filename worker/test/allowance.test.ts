@@ -547,3 +547,40 @@ describe("POST /api/receipts/:id/retry allowance", () => {
     await expectRetryLimit(await t.retry(id), id);
   });
 });
+
+describe("GET /api/me uploads", () => {
+  const uploads = async (t: Awaited<ReturnType<typeof setup>>) =>
+    ((await (await t.request("/api/me", { headers: { Cookie: t.user.cookie } })).json()) as { uploads: unknown }).uploads;
+  const uploading = (userId: string, createdAt: string) =>
+    db().insert(receipts).values({ id: crypto.randomUUID(), userId, mimeType: "image/jpeg", sizeBytes: 1, sha256: crypto.randomUUID(), status: "uploading", createdAt });
+
+  it("counts today's uploads, retries and uploads in flight, for this user only", async () => {
+    const t = await setup();
+    const bob = await seedUser({ email: "bob@example.com" });
+    expect(await uploads(t)).toEqual({ limit: 5, used: 0, resetsAt: RESETS_AT });
+    await t.uploadMany(1);
+    await addEvents(t.user.id, 1, { kind: "retry" });
+    await addEvents(t.user.id, 3, { day: "2026-11-30" });
+    await addEvents(bob.id, 4);
+    await uploading(t.user.id, NOW.toISOString());
+    await uploading(bob.id, NOW.toISOString());
+    await uploading(t.user.id, new Date(NOW.getTime() - STALE_UPLOAD_MS - 1).toISOString());
+    expect(await uploads(t)).toEqual({ limit: 5, used: 3, resetsAt: RESETS_AT });
+  });
+
+  it("resets at midnight in Singapore", async () => {
+    const t = await setup();
+    await addEvents(t.user.id, 5);
+    vi.setSystemTime(new Date("2026-12-01T15:59:59.999Z"));
+    expect(await uploads(t)).toEqual({ limit: 5, used: 5, resetsAt: RESETS_AT });
+    vi.setSystemTime(new Date(RESETS_AT));
+    expect(await uploads(t)).toEqual({ limit: 5, used: 0, resetsAt: "2026-12-02T16:00:00.000Z" });
+  });
+
+  it("has no limit for the owner, and 0 when none is set", async () => {
+    const owner = await setup({ email: OWNER });
+    await addEvents(owner.user.id, 6);
+    expect(await uploads(owner)).toEqual({ limit: null, used: 6, resetsAt: RESETS_AT });
+    expect(await uploads(await setup({ env: { DAILY_UPLOAD_LIMIT: undefined } }))).toEqual({ limit: 0, used: 0, resetsAt: RESETS_AT });
+  });
+});
