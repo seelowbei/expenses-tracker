@@ -5,6 +5,7 @@ import type { LedgerDetail } from "../../../worker/src/contracts/ledger";
 import type { CategoryDto } from "../../../worker/src/contracts/categories";
 import { ApiError, createCategory, deleteLedgerEntry, getLedgerEntry, getReceiptDetail, createReceiptReview, listCategories, patchLedgerEntry } from "../api";
 import { clearSession } from "../query-client";
+import { isServiceBusy } from "../service-busy";
 import { CategoryCreate } from "./CategoryCreate";
 import { EntryFields, editorButton } from "./EntryFields";
 import { entryForm, formPatch, formCreate, type FormErrors } from "./form";
@@ -186,9 +187,11 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
     } catch (e) {
       if (!active.current) return;
       if (e instanceof ApiError && e.status === 401) { clearSession(qc, e); return; }
-      const uncertain = !(e instanceof ApiError) || e.status >= 500 || e.status === 409;
+      const busyService = isServiceBusy(e);
+      const uncertain = !busyService && (!(e instanceof ApiError) || e.status >= 500 || e.status === 409);
       setMessage(e instanceof ApiError && e.code === "entry_changed" ? "This entry changed in another tab. Compare the latest saved values below; your draft is retained."
         : e instanceof ApiError && e.code === "receipt_busy" ? "This receipt is still processing. Your draft is retained. Load it again when processing finishes."
+        : busyService ? "The service is busy, so nothing was saved. Your draft is retained. Please try again later."
         : uncertain ? "Couldn't confirm the save. Your draft is retained. Check the latest saved values before trying again."
         : "Couldn't save this entry. Check the fields and try again. Your draft is retained.");
       if (uncertain) { setMustReload(true); await reload(); }

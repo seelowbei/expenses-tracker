@@ -3,13 +3,18 @@ import { useEffect, useRef, useState } from "react";
 import { logout, type Me } from "../api";
 import { ChevronIcon, TrashIcon } from "../ledger/icons";
 import { clearSession } from "../query-client";
+import { isServiceBusy } from "../service-busy";
 
 const item = "flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-left text-sm hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none disabled:opacity-50 sm:min-h-9 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800";
 export const ACCOUNT_BUTTON_ID = "account-menu-button";
 
 export function AccountMenu({ me, onDelete }: { me: Me; onDelete: () => void }) {
   const qc = useQueryClient();
-  const out = useMutation({ mutationFn: logout, onSettled: () => clearSession(qc) });
+  const out = useMutation({ mutationFn: logout, onSettled: (_data, error) => {
+    // The Worker never ran: the session is still there, so don't show it as ended.
+    if (isServiceBusy(error)) setOpen(false);
+    else clearSession(qc);
+  } });
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
