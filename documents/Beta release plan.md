@@ -95,7 +95,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B1.3 | Atomic 50-user cap | B0.3 | Done |
 | B1.4 | Revoke Google access when a sign-in is refused | B0.3 | Done |
 | B1.5 | Messages for a full beta and blocked accounts | B0.3 | Done |
-| B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | To do |
+| B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | Done |
 | B2.2 | 5 slots a day on uploads, owner unlimited | B1.1 | To do |
 | B2.3 | 3 manual retries per receipt, each using a slot | B1.1 | To do |
 | B2.4 | Show slots left and the midnight SGT reset | B1.1 | To do |
@@ -138,7 +138,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 ### B2 — Daily allowance (after B1.1)
 
-- [ ] **B2.1** Migration 0004 (`usage_events`, indexes on `user_id, day` and `receipt_id, kind`, backfill) and a pure Singapore-day helper.
+- [x] **B2.1** Migration 0004 (`usage_events`, indexes on `user_id, day` and `receipt_id, kind`, backfill) and a pure Singapore-day helper.
   *Done when:* tests cover 15:59:59Z and 16:00:00Z.
 - [ ] **B2.2** Enforce in `POST /api/receipts`.
   *Done when:* tests cover the fifth and sixth upload, parallel uploads, Drive failure, crashed upload, duplicate, `drive_file_missing` re-upload counted as a retry, entry deletion, midnight reset, owner, and isolation between users.

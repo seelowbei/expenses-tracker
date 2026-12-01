@@ -155,6 +155,18 @@ CREATE TABLE ai_usage (
 CREATE INDEX idx_ai_usage_created ON ai_usage(created_at);
 CREATE INDEX idx_ai_usage_user_created ON ai_usage(user_id, created_at);
 CREATE INDEX idx_ai_usage_receipt ON ai_usage(receipt_id);
+
+-- One row per daily slot used (see "Public beta"). These rows are what is counted, so nothing restores a slot.
+CREATE TABLE usage_events (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  receipt_id  TEXT REFERENCES receipts(id) ON DELETE SET NULL,
+  kind        TEXT NOT NULL,                 -- upload | retry
+  day         TEXT NOT NULL,                 -- YYYY-MM-DD, Singapore
+  created_at  TEXT NOT NULL                  -- ISO-8601 UTC
+);
+CREATE INDEX idx_usage_events_user_day ON usage_events(user_id, day);
+CREATE INDEX idx_usage_events_receipt_kind ON usage_events(receipt_id, kind);
 ```
 
 **Why one row per call:** a receipt can take an extraction call, a repair call, a PDF conversion, and further calls on queue retries. Per-call rows give per-receipt cost (`SUM … GROUP BY receipt_id`), daily neurons against the free cap (`SUM(neurons_est) … GROUP BY substr(created_at, 1, 10)`, UTC days match the quota reset), and repair and failure rates, without double counting. Tokens are stored alongside the estimate so neurons can be recomputed if Cloudflare changes its rates.

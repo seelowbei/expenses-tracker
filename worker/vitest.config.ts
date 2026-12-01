@@ -12,7 +12,8 @@ export default defineConfig(async () => {
         miniflare: {
           compatibilityDate: "2026-11-01", // keep in sync with wrangler.jsonc
           compatibilityFlags: ["nodejs_compat"],
-          d1Databases: ["DB"],
+          // MIGRATION_DB starts empty: migration tests fill it before applying the migration under test.
+          d1Databases: ["DB", "MIGRATION_DB"],
           bindings: {
             TEST_MIGRATIONS: migrations,
             APP_ORIGIN: "http://localhost:8787",
