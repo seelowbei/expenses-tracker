@@ -4,6 +4,7 @@ import { notRecentlyDeleted } from "./deleted-accounts";
 import type { Db } from "./client";
 import { users, type User } from "./schema";
 
+/** False once the account has been deleted, whatever a request read earlier. */
 export async function userExists(db: Db, userId: string): Promise<boolean> {
   return (await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get()) !== undefined;
 }

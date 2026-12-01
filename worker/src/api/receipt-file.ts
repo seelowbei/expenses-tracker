@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../app-env";
 import { clearSessionCookie } from "../auth/session";
 import { receipts } from "../db/schema";
+import { userExists } from "../db/users";
 import { DriveDisconnectedError, withDrive } from "../drive/access";
 import { DriveError } from "../drive/client";
 import { MAX_UPLOAD_BYTES } from "../lib/sniff";
@@ -31,7 +32,8 @@ receiptFileRoutes.get("/:id/file", async (c) => {
   } catch (e) {
     if (e instanceof DriveDisconnectedError) {
       clearSessionCookie(c);
-      return c.json({ error: "drive_disconnected" }, 401);
+      // Deleting an account revokes its grant, which looks the same from here.
+      return c.json({ error: (await userExists(db, user.id)) ? "drive_disconnected" : "account_deleted" }, 401);
     }
     if (e instanceof DriveError && e.kind === "not_found") return c.json({ error: "receipt_file_missing" }, 404);
     return c.json({ error: "drive_unavailable" }, 503);
