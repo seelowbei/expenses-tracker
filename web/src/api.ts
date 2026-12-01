@@ -6,6 +6,7 @@ export { ApiError } from "./api-error";
 import type { CategoryDto } from "../../worker/src/contracts/categories";
 import type { LedgerDetail, LedgerFilters, LedgerPage } from "../../worker/src/contracts/ledger";
 import type { LedgerPatch } from "../../worker/src/contracts/ledger-write";
+import type { UploadsDto } from "../../worker/src/contracts/uploads";
 export type { LedgerSummary, LedgerTotal } from "../../worker/src/contracts/ledger";
 
 export interface Me {
@@ -14,6 +15,7 @@ export interface Me {
   defaultCurrency: string;
   driveStatus: "connected" | "disconnected";
   driveFolderLink: string | null;
+  uploads: UploadsDto;
 }
 
 export type ReceiptStatus = "uploading" | "queued" | "processing" | "done" | "needs_review" | "failed";

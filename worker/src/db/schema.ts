@@ -124,6 +124,25 @@ export const aiUsage = sqliteTable(
   ],
 );
 
+/** One row per daily slot used (spec, "Daily allowance"). Rows are what is counted, so they outlive the receipt. */
+export const usageEvents = sqliteTable(
+  "usage_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    receiptId: text("receipt_id").references(() => receipts.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: ["upload", "retry"] }).notNull(),
+    day: text("day").notNull(), // YYYY-MM-DD, Singapore
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    index("idx_usage_events_user_day").on(t.userId, t.day),
+    index("idx_usage_events_receipt_kind").on(t.receiptId, t.kind),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type Receipt = typeof receipts.$inferSelect;
 export type Category = typeof categories.$inferSelect;

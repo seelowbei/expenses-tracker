@@ -1,6 +1,6 @@
 # Public beta release plan (50 users)
 
-Status: planned, Nov 30, 2026. D1–D10 decided. Task status is in the overview.
+Status: planned, Nov 30, 2026. D1–D16 decided. Task status is in the overview.
 
 ## Rules
 
@@ -16,7 +16,7 @@ Status: planned, Nov 30, 2026. D1–D10 decided. Task status is in the overview.
 | Owner | The account matching `OWNER_EMAIL` has no daily limit. The 3-retry cap and Workers AI's daily quota still apply |
 | Account deletion | Removes all D1 data, revokes Google access, keeps Drive files |
 
-## Decisions (D1–D5: Nov 30, 2026; D6–D10: Dec 1, 2026)
+## Decisions (D1–D5: Nov 30, 2026; D6–D16: Dec 1, 2026)
 
 | # | Question | Decision |
 | --- | --- | --- |
@@ -30,6 +30,12 @@ Status: planned, Nov 30, 2026. D1–D10 decided. Task status is in the overview.
 | D8 | Revoke Google's grant on `drive_scope_missing` or `no_refresh_token`? | No: the person is likely to try again, and nothing from the grant is stored |
 | D9 | Tell a new person the beta is full before Google's consent screen? | No: the check stays after Google, with no public notice or endpoint. The refused grant is revoked, best effort |
 | D10 | Must a blocked user always see the reason mid-session? | No: if requests race, the page may show no reason until the next sign-in. Access is cut off either way |
+| D11 | An upload takes over 2 minutes and the same file is sent again. Which wins? | The newer. The older gets `409 duplicate_receipt` and uses no slot; if its file reached Drive, it stays there with no receipt linked to it |
+| D12 | Which day does an upload that crosses midnight use? | The day it is accepted, not the day it started |
+| D13 | Which refusal is shown when both limits are reached? | `retry_limit_reached`: waiting does not lift it |
+| D14 | What does the upload card show the owner, and at a limit of 0? | The owner sees no slots line. At 0: "Uploads and retries are turned off for now." |
+| D15 | What if refreshing `/api/me` fails? | The page stays open with the last known slots, so a batch is not cut off. The server still enforces the limits |
+| D16 | Uploads the old Worker accepts after migration `0004` runs? | Accepted as is: they use no slot, and a later `drive_file_missing` re-upload counts as a first upload. No second backfill |
 
 ## Design
 
@@ -95,10 +101,10 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B1.3 | Atomic 50-user cap | B0.3 | Done |
 | B1.4 | Revoke Google access when a sign-in is refused | B0.3 | Done |
 | B1.5 | Messages for a full beta and blocked accounts | B0.3 | Done |
-| B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | To do |
-| B2.2 | 5 slots a day on uploads, owner unlimited | B1.1 | To do |
-| B2.3 | 3 manual retries per receipt, each using a slot | B1.1 | To do |
-| B2.4 | Show slots left and the midnight SGT reset | B1.1 | To do |
+| B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | Done |
+| B2.2 | 5 slots a day on uploads, owner unlimited | B1.1 | Done |
+| B2.3 | 3 manual retries per receipt, each using a slot | B1.1 | Done |
+| B2.4 | Show slots left and the midnight SGT reset | B1.1 | Done |
 | B3.1 | `DELETE /api/me`; re-registration blocked until midnight SGT | B1.2, B1.4 | To do |
 | B3.2 | Safe handling of uploads and extraction in progress | B1.2, B1.4 | To do |
 | B3.3 | Delete account screen with CSV export and typed confirmation | B1.2, B1.4 | To do |
@@ -138,13 +144,13 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 ### B2 — Daily allowance (after B1.1)
 
-- [ ] **B2.1** Migration 0004 (`usage_events`, indexes on `user_id, day` and `receipt_id, kind`, backfill) and a pure Singapore-day helper.
+- [x] **B2.1** Migration 0004 (`usage_events`, indexes on `user_id, day` and `receipt_id, kind`, backfill) and a pure Singapore-day helper.
   *Done when:* tests cover 15:59:59Z and 16:00:00Z.
-- [ ] **B2.2** Enforce in `POST /api/receipts`.
+- [x] **B2.2** Enforce in `POST /api/receipts`.
   *Done when:* tests cover the fifth and sixth upload, parallel uploads, Drive failure, crashed upload, duplicate, `drive_file_missing` re-upload counted as a retry, entry deletion, midnight reset, owner, and isolation between users.
-- [ ] **B2.3** Enforce in `POST /api/receipts/:id/retry`, and show both errors in the UI.
+- [x] **B2.3** Enforce in `POST /api/receipts/:id/retry`, and show both errors in the UI.
   *Done when:* tests cover the third and fourth retry, retry with no slot left, retry the next day, double click, the owner, and that queue redeliveries and quota parking use nothing.
-- [ ] **B2.4** `/api/me` returns `uploads: { limit, used, resetsAt }` (`limit: null` for the owner). UI shows "3 of 5 left today (uploads and retries) · resets at midnight Singapore time". On 429, stop the batch and mark the remaining files.
+- [x] **B2.4** `/api/me` returns `uploads: { limit, used, resetsAt }` (`limit: null` for the owner). UI shows "3 of 5 left today (uploads and retries) · resets at midnight Singapore time". On 429, stop the batch and mark the remaining files.
 
 ### B3 — Account deletion (after B1.2 and B1.4)
 

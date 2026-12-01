@@ -1,6 +1,7 @@
 import { skipToken, useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ReceiptListItem } from "../../worker/src/contracts/review";
+import { DAILY_LIMIT_REACHED, isDailyLimit, msToReset, NOT_SENT, retryMessage, slotsText } from "./allowance";
 import { ApiError, getMe, listReceipts, logout, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
 import { prepareFile, PrepareError } from "./prepare";
 import { ReviewInbox } from "./ledger/ReviewInbox";
@@ -24,7 +25,12 @@ export function App() {
   const { data: sessionNotice } = useQuery<string>({ queryKey: NOTICE_KEY, queryFn: skipToken, staleTime: Infinity });
   const [uploadEnded, setUploadEnded] = useState<string | null>(null);
   const notice = sessionNotice || uploadEnded || urlNotice;
-  const me = useQuery({ queryKey: ["me"], queryFn: getMe });
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: getMe,
+    // An open page shows the new day's slots without being reloaded.
+    refetchInterval: (q) => (q.state.data ? msToReset(q.state.data.uploads) : false),
+  });
   useEffect(() => {
     if (me.isSuccess) qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" && q.queryKey[1] !== me.data?.email });
   }, [qc, me.isSuccess, me.data?.email]);
@@ -55,10 +61,11 @@ export function App() {
 
       {me.isPending ? (
         <p className="text-sm text-slate-500">Loading…</p>
+      ) : me.data ? (
+        // Before isError: a failed refresh of the slots must not close the page in the middle of a batch.
+        <Home key={me.data.email} me={me.data} onSignedOut={setUploadEnded} />
       ) : me.isError ? (
         <p className="text-sm text-red-600">Couldn't reach the server. Try again shortly.</p>
-      ) : me.data ? (
-        <Home key={me.data.email} me={me.data} onSignedOut={setUploadEnded} />
       ) : (
         <SignIn />
       )}
@@ -127,6 +134,8 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
 
   const setState = (i: number, s: Partial<UploadState>) => setUploads((u) => u.map((x, j) => (j === i ? { ...x, ...s } : x)));
 
+  const refreshSlots = () => qc.invalidateQueries({ queryKey: ["me"], exact: true });
+
   async function handleFiles(files: FileList | null) {
     if (!files?.length) return;
     const list = Array.from(files);
@@ -147,7 +156,14 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
           return;
         }
         setState(i, { state: "error", message: uploadMessage(e) });
+        if (isDailyLimit(e)) {
+          // Every later file would be refused too, until midnight in Singapore.
+          for (let j = k + 1; j < list.length; j++) setState(offset + j, { state: "error", message: NOT_SENT });
+          void refreshSlots();
+          break;
+        }
       }
+      void refreshSlots();
       await qc.invalidateQueries({ queryKey: ["receipts"] });
     }
     if (input.current) input.current.value = "";
@@ -173,6 +189,7 @@ function UploadCard({ me, input, uploads, onFiles }: {
   me: Me; input: React.RefObject<HTMLInputElement | null>; uploads: UploadState[]; onFiles: (files: FileList | null) => void;
 }) {
   const [dragging, setDragging] = useState(false);
+  const slots = slotsText(me.uploads);
   return (
     <section aria-labelledby="upload-heading" className="card">
       <label
@@ -188,6 +205,7 @@ function UploadCard({ me, input, uploads, onFiles }: {
         <span className="muted">JPG, PNG, HEIC or PDF · <span className="text-teal-700 underline underline-offset-4 dark:text-teal-400">choose files</span></span>
         <input ref={input} type="file" multiple accept={ACCEPT} className="sr-only" onChange={(e) => onFiles(e.target.files)} />
       </label>
+      {slots && <p role="status" className="muted mt-3 text-xs">{slots}</p>}
       {uploads.length > 0 && (
         <ul className="mt-3 divide-y divide-slate-200 text-sm dark:divide-slate-800">
           {uploads.map((u, i) => (
@@ -296,14 +314,17 @@ function ReceiptRow({ r }: { r: ReceiptListItem }) {
   const qc = useQueryClient();
   const retry = useMutation({
     mutationFn: () => retryReceipt(r.id),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["receipts"] }),
+    onSettled: (_data, error) => {
+      if (isSignedOut(error)) return; // clearSession has already dropped the account's data
+      void qc.invalidateQueries({ queryKey: ["me"], exact: true });
+      return qc.invalidateQueries({ queryKey: ["receipts"] });
+    },
   });
   const when = new Date(r.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   const type = r.mimeType === "application/pdf" ? "PDF" : "Image";
   const { label, detail } = statusText(r);
   const canRetry = r.status === "failed" && !!r.driveLink && !(r.error && NO_RETRY.has(r.error));
-  const retryError =
-    retry.error instanceof ApiError && retry.error.code === "reupload_required" ? "Upload the file again" : retry.error ? "Retry failed" : null;
+  const retryError = retryMessage(retry.error);
   return (
     <li className="py-2.5 text-sm">
       <div className="flex items-start justify-between gap-3">
@@ -339,6 +360,10 @@ function uploadMessage(e: unknown): string {
     switch (e.code) {
       case "duplicate_receipt":
         return "Already uploaded";
+      case "daily_limit_reached":
+        return DAILY_LIMIT_REACHED;
+      case "retry_limit_reached":
+        return "All 3 retries used";
       case "file_too_large":
         return "Too large (5 MB max for now)";
       case "unsupported_type":

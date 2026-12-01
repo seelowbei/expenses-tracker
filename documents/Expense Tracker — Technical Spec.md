@@ -4,7 +4,7 @@ Nov 9, 2026
 
 **Revisions**
 
-- Nov 30, 2026 (public beta, planned; not in code until the matching task in `documents/Beta release plan.md` is done): production opens to the public, capped at 50 users; 5 upload or retry slots per user per Singapore day, unlimited for the owner; 3 manual retries per receipt; account deletion; a block list; separate Google Cloud projects for staging and production. See "Public beta".
+- Nov 30, 2026 (public beta, planned; each part is in code once its task in `documents/Beta release plan.md` is done): production opens to the public, capped at 50 users; 5 upload or retry slots per user per Singapore day, unlimited for the owner; 3 manual retries per receipt; account deletion; a block list; separate Google Cloud projects for staging and production. See "Public beta".
 - Nov 11, 2026 (M3): the consumer itself sets `failed` on the last delivery (no DLQ consumer; the DLQ only catches crashed Workers, and the daily cron fails receipts left in `processing` for over an hour); post-validation reasons are stored in `receipts.review_reasons`; `POST /api/receipts/:id/retry` ships in M3; a failed queue send at upload parks the receipt for the cron; the cron also re-sends receipts queued longer than the queue's 24 h retention; a receipt whose Drive file was deleted can be uploaded again.
 - Nov 10, 2026 (M2): OAuth uses `oauth4webapi` instead of `arctic`, which npm marks as no longer supported; logout deletes all of the user's sessions; the resumable upload for files over 5 MB is deferred to M5 (until then `413 file_too_large`); the app never deletes, trashes or overwrites Drive files, so deleting a ledger entry keeps its file (was: optional `files.delete`).
 - Nov 10, 2026: capture the transaction time when the receipt prints one (`txn_time`); record Workers AI usage (tokens, estimated neurons) per model call in a new `ai_usage` table; extraction prompt and post-validation updated from the first M1 runs.
@@ -155,6 +155,18 @@ CREATE TABLE ai_usage (
 CREATE INDEX idx_ai_usage_created ON ai_usage(created_at);
 CREATE INDEX idx_ai_usage_user_created ON ai_usage(user_id, created_at);
 CREATE INDEX idx_ai_usage_receipt ON ai_usage(receipt_id);
+
+-- One row per daily slot used (see "Public beta"). These rows are what is counted, so nothing restores a slot.
+CREATE TABLE usage_events (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  receipt_id  TEXT REFERENCES receipts(id) ON DELETE SET NULL,
+  kind        TEXT NOT NULL,                 -- upload | retry
+  day         TEXT NOT NULL,                 -- YYYY-MM-DD, Singapore
+  created_at  TEXT NOT NULL                  -- ISO-8601 UTC
+);
+CREATE INDEX idx_usage_events_user_day ON usage_events(user_id, day);
+CREATE INDEX idx_usage_events_receipt_kind ON usage_events(receipt_id, kind);
 ```
 
 **Why one row per call:** a receipt can take an extraction call, a repair call, a PDF conversion, and further calls on queue retries. Per-call rows give per-receipt cost (`SUM … GROUP BY receipt_id`), daily neurons against the free cap (`SUM(neurons_est) … GROUP BY substr(created_at, 1, 10)`, UTC days match the quota reset), and repair and failure rates, without double counting. Tokens are stored alongside the estimate so neurons can be recomputed if Cloudflare changes its rates.
@@ -176,10 +188,10 @@ Uploads return as soon as the file is saved to Drive and queued. Extraction then
 **2. Upload a receipt**
 
 1. The browser checks type and size. It converts HEIC to JPEG and resizes images to a maximum 2000 px long edge at about 80% JPEG quality, which keeps most images under 1 MB.
-2. `POST /api/receipts` (multipart) computes the SHA-256. A duplicate returns `409` with the existing receipt id.
-3. Insert `receipts` with status `uploading`.
+2. `POST /api/receipts` (multipart) computes the SHA-256. A duplicate returns `409` with the existing receipt id, even with no daily slot left.
+3. Insert `receipts` with status `uploading`, if a daily slot is left (see "Public beta").
 4. Get an access token from the refresh token (cached in memory per isolate until expiry), then upload to Drive with `uploadType=multipart` and `parents=[drive_folder_id]`. Files are named `YYYY-MM-DD_<receiptId>.<ext>`.
-5. Save `drive_file_id` and `webViewLink`, set status to `queued`, and send `{ receiptId, userId }` to `RECEIPT_QUEUE`. Return `202` with the receipt.
+5. Save `drive_file_id` and `webViewLink`, set status to `queued` and record the slot used in the same batch, then send `{ receiptId, userId }` to `RECEIPT_QUEUE`. Return `202` with the receipt.
 6. Files over 5 MB: the Worker creates a Drive resumable session and returns its URL, the browser uploads directly, then calls `POST /api/receipts/:id/complete`.
 
 **3. Extract and classify (queue consumer)**
@@ -323,7 +335,7 @@ Ledger entries carry `txn_time` (`"HH:MM"` or `null`). `GET /api/ledger` orders 
 
 ### Public beta (November 30, 2026)
 
-Decided, not yet in code. Tasks, order and acceptance checks: `documents/Beta release plan.md`.
+In code once its task is marked Done in `documents/Beta release plan.md`, which also has the order and acceptance checks.
 
 **Configuration.** Optional in Pulumi, so a missing value restricts the app instead of failing a deploy. Missing or malformed values give the result in the last column. Emails are never committed: the repository is public.
 
@@ -346,7 +358,7 @@ A new sign-in refused with `signup_full` or `account_blocked` revokes the Google
 
 **Daily allowance.** Each accepted upload (file in Drive, receipt `queued`) and each manual retry uses one slot. Slots reset at 00:00 Singapore time (UTC+8). Failed uploads, duplicates, queue redeliveries and quota parking use none. Deleting an entry restores none. A receipt can be retried manually 3 times, including re-uploads after `drive_file_missing`. The owner has no daily limit, but the 3-retry cap applies.
 
-Usage is recorded in `usage_events`: `id`, `user_id` (cascade), `receipt_id` (set null), `kind` (`upload` | `retry`), `day` (`YYYY-MM-DD`, Singapore), `created_at`. Slots used are today's events plus in-flight uploads. Both limits are conditions inside the writes, and an event is written in the same batch as the status change it belongs to. `429 daily_limit_reached` carries `resetsAt`. `GET /api/me` returns `uploads: { limit, used, resetsAt }`, with `limit: null` for the owner.
+Usage is recorded in `usage_events`: `id`, `user_id` (cascade), `receipt_id` (set null), `kind` (`upload` | `retry`), `day` (`YYYY-MM-DD`, Singapore), `created_at`. Slots used are today's events plus in-flight uploads. Both limits are conditions inside the writes, and an event is written in the same batch as the status change it belongs to. An upload belongs to the day it is accepted. If an upload takes over 2 minutes and the same file is sent again, the newer request takes the receipt over: the older one gets `409 duplicate_receipt`, changes nothing and uses no slot. `429 daily_limit_reached` carries `resetsAt`. `GET /api/me` returns `uploads: { limit, used, resetsAt }`, with `limit: null` for the owner.
 
 **Account deletion.** `DELETE /api/me` takes the strict body `{ "confirm": "DELETE" }`, with the usual session and Origin checks. One batch records the account in `deleted_accounts` and deletes the user; foreign keys cascade to everything else. The Worker then clears the cookie and cached access token and revokes the Google grant. A failed revoke does not undo the deletion and returns `googleRevoked: false`. Drive files stay with the user. An upload whose account has gone returns `401 account_deleted` and sends no message; a consumer in the same position acks.
 

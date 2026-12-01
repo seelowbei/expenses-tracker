@@ -1,15 +1,17 @@
 // /api/receipts: direct upload to Drive (spec "Key flows" 2), listing for polling, retry of failed receipts.
-import { and, eq, isNull, lt, or } from "drizzle-orm";
-import { Hono } from "hono";
+import { and, eq } from "drizzle-orm";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../app-env";
+import { accessPolicy } from "../auth/access-policy";
 import { clearSessionCookie } from "../auth/session";
-import { nowIso } from "../db/client";
+import { acceptUpload, failUpload, restartUpload, retryFailed, startUpload, type Refusal } from "../db/allowance";
 import { RECEIPT_STATUSES, receipts, type Receipt } from "../db/schema";
 import { DriveDisconnectedError, ensureFolder, withDrive } from "../drive/access";
 import { DriveError } from "../drive/client";
 import { fromBase64Url, toBase64Url, sha256Hex } from "../lib/encoding";
 import { log } from "../lib/log";
+import { nextSingaporeMidnight } from "../lib/singapore-day";
 import { sniffMime, type AllowedMime } from "../lib/sniff";
 import { receiptReviewRoutes } from "./receipt-review";
 import { receiptFileRoutes } from "./receipt-file";
@@ -23,9 +25,6 @@ import { enqueueOrPark } from "../pipeline/enqueue";
 /** Direct multipart limit. Larger files need the resumable flow (deferred to M5). */
 export const MAX_DIRECT_UPLOAD_BYTES = 5 * 1024 * 1024;
 const MULTIPART_OVERHEAD = 64 * 1024;
-/** An `uploading` row older than this is treated as abandoned. A ≤ 5 MB Drive upload takes seconds. */
-export const STALE_UPLOAD_MS = 2 * 60 * 1000;
-
 const EXT: Record<AllowedMime, string> = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" };
 
 export function driveFileName(createdAt: string, receiptId: string, mime: AllowedMime): string {
@@ -57,6 +56,12 @@ const StatusQuery = z
   .optional()
   .transform((s) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : []))
   .pipe(z.array(z.enum(RECEIPT_STATUSES)));
+
+/** `now` is the time the limit was checked at, so the reset is the end of the same Singapore day. */
+function refuse(c: Context<AppEnv>, refused: Refusal, receiptId: string | undefined, now: Date) {
+  if (refused === "daily_limit_reached") return c.json({ error: refused, resetsAt: nextSingaporeMidnight(now) }, 429);
+  return c.json({ error: refused, receiptId }, 409);
+}
 
 export const receiptRoutes = new Hono<AppEnv>();
 receiptRoutes.route("/", receiptFileRoutes);
@@ -122,73 +127,23 @@ receiptRoutes.post("/", async (c) => {
   if (!mime) return c.json({ error: "unsupported_type" }, 415);
   const sha256 = await sha256Hex(bytes);
 
-  // Duplicate check. A row without a Drive file is reused when its upload failed, or when it has been
-  // `uploading` for longer than any real upload takes (the Worker died mid-request), so it never blocks a retry.
-  let receipt = await db
-    .select()
+  // The limits are checked by the writes below, never before: at the limit, a duplicate must still get its 409.
+  const limit = accessPolicy(c.env).dailyLimit(user.email);
+  const now = new Date();
+  const info = { mimeType: mime, sizeBytes: file.size, sha256 };
+  const existing = await db
+    .select({ id: receipts.id })
     .from(receipts)
     .where(and(eq(receipts.userId, user.id), eq(receipts.sha256, sha256)))
     .get();
-  if (receipt) {
-    const now = new Date();
-    const staleBefore = nowIso(new Date(now.getTime() - STALE_UPLOAD_MS));
-    // Claimed in one conditional UPDATE: of two concurrent requests for the same file, only one gets the row,
-    // so Drive never receives a second copy that the write-once rule would leave orphaned.
-    // created_at restarts with the attempt: it is what makes an in-flight upload look fresh, and no Drive file exists yet.
-    // A failed receipt whose Drive file the user deleted (drive_file_missing) is reusable too: it gets a new file.
-    const claimed = await db
-      .update(receipts)
-      .set({ status: "uploading", error: null, mimeType: mime, sizeBytes: file.size, createdAt: nowIso(now), driveFileId: null, driveLink: null })
-      .where(
-        and(
-          eq(receipts.id, receipt.id),
-          eq(receipts.userId, user.id),
-          or(
-            and(
-              isNull(receipts.driveFileId),
-              or(eq(receipts.status, "failed"), and(eq(receipts.status, "uploading"), lt(receipts.createdAt, staleBefore))),
-            ),
-            and(eq(receipts.status, "failed"), eq(receipts.error, "drive_file_missing")),
-          ),
-        ),
-      )
-      .returning()
-      .get();
-    if (!claimed) return c.json({ error: "duplicate_receipt", receiptId: receipt.id }, 409);
-    receipt = claimed;
-  } else {
-    try {
-      receipt = await db
-        .insert(receipts)
-        .values({
-          id: crypto.randomUUID(),
-          userId: user.id,
-          mimeType: mime,
-          sizeBytes: file.size,
-          sha256,
-          status: "uploading",
-          createdAt: nowIso(),
-        })
-        .returning()
-        .get();
-    } catch (e) {
-      // Lost a race with an identical concurrent upload (UNIQUE user_id, sha256). Anything else is a real D1 error.
-      const other = await db
-        .select({ id: receipts.id })
-        .from(receipts)
-        .where(and(eq(receipts.userId, user.id), eq(receipts.sha256, sha256)))
-        .get();
-      if (!other) throw e;
-      return c.json({ error: "duplicate_receipt", receiptId: other.id }, 409);
-    }
-  }
-  const r = receipt!;
+  const started = existing
+    ? { receiptId: existing.id, ...(await restartUpload(db, user.id, existing.id, info, limit, now)) }
+    : await startUpload(db, user.id, info, limit, now);
+  if ("refused" in started) return refuse(c, started.refused, started.receiptId, now);
+  const r = started.receipt;
 
   const failWith = async (error: string) => {
-    await db
-      .update(receipts)
-      .set({ status: "failed", error })
-      .where(and(eq(receipts.id, r.id), eq(receipts.userId, user.id)));
+    await failUpload(db, r, error);
     log("receipt_upload_failed", { receiptId: r.id, code: error });
   };
 
@@ -217,10 +172,11 @@ receiptRoutes.post("/", async (c) => {
     return c.json({ error: code, receiptId: r.id }, 502);
   }
 
-  await db
-    .update(receipts)
-    .set({ driveFileId: uploaded.id, driveLink: uploaded.webViewLink, status: "queued", error: null, retryAfter: null })
-    .where(and(eq(receipts.id, r.id), eq(receipts.userId, user.id)));
+  if (!(await acceptUpload(db, r, { id: uploaded.id, link: uploaded.webViewLink }, new Date()))) {
+    // Took so long that another request for the same file restarted the upload. That one finishes it.
+    log("receipt_upload_superseded", { receiptId: r.id });
+    return c.json({ error: "duplicate_receipt", receiptId: r.id }, 409);
+  }
   // Sent only once the row is `queued` with its Drive file, which is what the consumer claims.
   const sent = await enqueueOrPark(c.env.RECEIPT_QUEUE, db, { receiptId: r.id, userId: user.id });
   const saved = await db.select().from(receipts).where(and(eq(receipts.id, r.id), eq(receipts.userId, user.id))).get();
@@ -243,14 +199,10 @@ receiptRoutes.post("/:id/retry", async (c) => {
   if (!existing.driveFileId || existing.error === "drive_file_missing") {
     return c.json({ error: "reupload_required", receiptId: id }, 409);
   }
-  // Conditional, so two clicks send one message.
-  const claimed = await db
-    .update(receipts)
-    .set({ status: "queued", error: null, retryAfter: null })
-    .where(and(scope, eq(receipts.status, "failed")))
-    .returning()
-    .get();
-  if (!claimed) return c.json({ error: "not_retryable", receiptId: id }, 409);
+  const now = new Date();
+  const result = await retryFailed(db, user.id, id, accessPolicy(c.env).dailyLimit(user.email), now);
+  if (result === "not_retryable") return c.json({ error: result, receiptId: id }, 409);
+  if (result !== "queued") return refuse(c, result, id, now);
   await enqueueOrPark(c.env.RECEIPT_QUEUE, db, { receiptId: id, userId: user.id });
   const saved = await db.select().from(receipts).where(scope).get();
   log("receipt_retry", { receiptId: id, status: saved!.status });
