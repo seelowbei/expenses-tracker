@@ -115,7 +115,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B3.1 | `DELETE /api/me`; re-registration blocked until midnight SGT | B1.2, B1.4 | Done |
 | B3.2 | Safe handling of uploads and extraction in progress | B1.2, B1.4 | Done |
 | B3.3 | Delete account screen with CSV export and typed confirmation | B1.2, B1.4 | Done |
-| B4.1 | Privacy and terms pages | – | To do |
+| B4.1 | Privacy and terms pages | – | Done |
 | B4.2 | Beta notice on the sign-in page | – | To do |
 | B4.3 | AI quota guard | – | Done |
 | B4.4 | "Service busy" banner | – | To do |
@@ -168,7 +168,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 ### B4 — Public readiness (parallel with B2 and B3)
 
-- [ ] **B4.1** Public `/privacy` and `/terms` pages, linked from sign-in. Cover: data stored, Workers AI and Google Drive processing, retention, deletion, D1 Time Travel (backups keep deleted data up to 7 days), the D3 hash, contact.
+- [x] **B4.1** Public `/privacy` and `/terms` pages, linked from sign-in. Cover: data stored, Workers AI and Google Drive processing, retention, deletion, D1 Time Travel (backups keep deleted data up to 7 days), the D3 hash, contact.
 - [ ] **B4.2** Sign-in page: beta notice, 50-user cap, 5 a day, Singapore reset, AI results need checking.
 - [x] **B4.3** Neuron guard: park non-owner receipts near 9,500/day. Deleting an account removes its `ai_usage`, so this sum can read low; the existing quota error stays the backstop.
 - [ ] **B4.4** "Service busy" banner for Error 1027.

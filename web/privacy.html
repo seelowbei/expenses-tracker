@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0F766E" />
+    <meta name="description" content="What Expense Tracker collects, where it goes and how long it stays." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/src/index.css" />
+    <title>Privacy · Expense Tracker</title>
+  </head>
+  <body>
+    <header class="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div class="mx-auto flex max-w-3xl items-center gap-3 px-4 py-2.5">
+        <img src="/logo.svg" alt="" class="size-8" />
+        <a href="/" class="link inline-flex min-h-11 items-center font-semibold">Expense Tracker</a>
+      </div>
+    </header>
+    <main class="legal mx-auto max-w-3xl px-4 py-6">
+      <h1>Privacy</h1>
+      <p class="muted text-sm">Last updated December 1, 2026</p>
+
+      <p>Expense Tracker reads receipts you upload and keeps a ledger of them. This page says what it collects, where that goes and how long it stays. The app is a small public beta. "The operator" below means the person who runs this site.</p>
+
+      <h2>Google user data</h2>
+      <p>You sign in with Google. The app asks for these permissions and uses them only as described here:</p>
+      <ul>
+        <li><strong>Sign-in, email address and basic profile</strong> (<code>openid</code>, <code>email</code>, <code>profile</code>): your Google account identifier, verified email address and name, to create your account, recognise you and show who is signed in. They are stored. Anything else Google includes in your basic profile, such as a picture, is not.</li>
+        <li><strong>Google Drive files used with this app</strong> (<code>drive.file</code>): to create a receipts folder in your Drive, save your receipts there, and read them back to extract their details and show them to you. The permission does not give the app access to the rest of your Drive. The app does not delete, replace or move files in your Drive, although the permission would let an app do that with its own files.</li>
+        <li><strong>Continued access</strong>: a Google refresh token, so that receipts can be read while you are away. It is stored encrypted.</li>
+      </ul>
+
+      <h2>What is stored</h2>
+      <p>In the app's database, hosted by Cloudflare:</p>
+      <ul>
+        <li><strong>Your account:</strong> the Google details above, your Drive folder's identifier, whether Drive is connected, a default currency and when the account was created.</li>
+        <li><strong>Sign-ins:</strong> a hash of each session token and when it expires.</li>
+        <li><strong>Receipts:</strong> file type, size, a SHA-256 fingerprint used to spot duplicates, the Drive file's identifier and link, processing status and errors, and what the AI read from it.</li>
+        <li><strong>Your ledger:</strong> merchant, date, time, amounts, currency, tax, category, payment method, line items, notes and your edits. Receipts can reveal sensitive things, such as where you were or what you bought for your health.</li>
+        <li><strong>Categories</strong> you create.</li>
+        <li><strong>Usage:</strong> one record for each upload or retry that counts towards the limits, and one for each AI call (model, token counts, duration, result). These hold no receipt content.</li>
+      </ul>
+      <p>Receipt files themselves are kept in your Google Drive, not in the app's database. They pass through the app's servers when you upload or view them and when they are read.</p>
+      <p>Cloudflare Queues holds the identifiers of the receipt and account while a receipt waits to be read, for up to 24 hours. A message that keeps failing moves to a second queue, which keeps it for up to 24 hours too.</p>
+
+      <h2>How receipts are read</h2>
+      <p>To read a receipt, the app fetches the file from your Drive and sends it to <strong>Cloudflare Workers AI</strong>: the image itself, or for a PDF the file, which is converted to text that is then given to an AI model. Your category identifiers and default currency are sent with it. If the first answer is unusable, the app makes one more request that also includes that answer. Your name and email address are not added, but a receipt may contain them.</p>
+      <p>The app stores the extracted details, not the request. It does not use your receipts or other Google user data to develop, improve or train AI models. Cloudflare says it does not use content processed by Workers AI to train models, and does not keep inputs and outputs after they are no longer needed to provide the service: see <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" rel="noreferrer">Cloudflare's Workers AI data usage page</a>.</p>
+
+      <h2>Who receives data</h2>
+      <ul>
+        <li><strong>Google</strong>, for sign-in and to store receipt files in your Drive.</li>
+        <li><strong>Cloudflare</strong>, which runs the app: hosting, database, queue, AI and logs. Data may be processed in any country where Cloudflare operates.</li>
+        <li><strong>The operator</strong>, who administers the Cloudflare account and so can reach the database and logs, and can change the app and its keys. The app has no feature for other users to see your data.</li>
+      </ul>
+      <p>The app does not sell your data, use it for advertising, or contain advertising or analytics trackers. Links to Google or GitHub take you to those sites, which have their own policies.</p>
+
+      <h2>Cookies and logs</h2>
+      <p>The app sets two cookies, both needed for signing in: <code>__Host-session</code>, which keeps you signed in for up to 30 days and is renewed while you use the app, and <code>__Host-oauth_state</code>, which protects a sign-in in progress and lasts 10 minutes. Cloudflare may set its own security cookies.</p>
+      <p>The app's own log messages hold event names, receipt identifiers, statuses, error codes and counts. They do not hold receipt text, amounts, email addresses or tokens. Separately, Cloudflare records requests to the app, including the address requested and details of the request and response, and as the network carrying the traffic it sees your IP address. Request addresses can contain receipt or entry identifiers, filters you chose, or the short-lived code Google returns at sign-in. Those records are kept for a limited time set by Cloudflare.</p>
+
+      <h2>How data is protected</h2>
+      <p>The site uses HTTPS. Google refresh tokens are encrypted by the app before they are stored, and access tokens are kept only in memory. Session cookies cannot be read by scripts in the page. Each signed-in request reads only the data of the account it belongs to. Other database contents, including your ledger, are not separately encrypted by the app. No system is perfectly secure.</p>
+
+      <h2>How long data is kept</h2>
+      <ul>
+        <li><strong>Account data</strong> stays until you delete your account. There is no automatic expiry for inactive accounts.</li>
+        <li><strong>Deleting a ledger entry</strong> removes that entry. The receipt's record, including what the AI read from it, and the usage records stay until you delete your account. The file stays in your Drive.</li>
+        <li><strong>Signing out</strong> removes your sign-ins on every device.</li>
+        <li><strong>Removing the app's access in your Google account</strong> does not delete your account or ledger here. Once the app notices, it signs you out until you reconnect.</li>
+        <li><strong>If a sign-up is refused</strong> because the beta is full, the account is blocked or it was deleted today, no account is created and the app asks Google to remove the access you just granted. If another problem stops a sign-up, such as Drive access being unticked, nothing is stored, but the access you granted stays until you <a href="https://myaccount.google.com/permissions" rel="noreferrer">remove it at Google</a>.</li>
+        <li><strong>If an account is blocked</strong>, its email address is kept in the app's private settings, even after the account is deleted. Its data is not deleted by the block.</li>
+      </ul>
+
+      <h2 id="deletion">Deleting your account</h2>
+      <p>Open the account menu and choose <strong>Delete account</strong>. You can export ledger entries as CSV first. Deleting removes your account and the data linked to it from the live database: profile, sign-ins, receipts, ledger, categories and usage records. The app also asks Google to remove its access, and tells you if Google does not confirm it.</p>
+      <p>Some things remain:</p>
+      <ul>
+        <li><strong>Your receipt files</strong> stay in your Google Drive. You can delete them there.</li>
+        <li><strong>Backups:</strong> Cloudflare D1 Time Travel lets the operator restore the database to an earlier moment, so deleted data can stay recoverable for up to 7 days.</li>
+        <li><strong>A block on signing up again the same day:</strong> a keyed hash of your Google account identifier, with an expiry time. It stops the same Google account signing up again until midnight Singapore time. After that a daily cleanup at 00:05 UTC (08:05 in Singapore) removes it, so it can stay some hours longer than the block, or longer if a cleanup fails. It can stay in the backups above for up to 7 days after that.</li>
+        <li><strong>Work in progress:</strong> an upload already under way may still reach your Drive, and an AI request already started may still finish. Their results are not stored in your deleted account.</li>
+        <li><strong>Logs and queued messages</strong> already written, for the limited times described above. They can hold identifiers.</li>
+      </ul>
+      <p>If Drive has been disconnected, sign in again and then delete the account. If you cannot sign in, for example because the account is blocked, use the contact below without posting personal data.</p>
+
+      <h2>Changes</h2>
+      <p>This page may change as the app does. The date at the top says when it last did. The app does not send notices of changes.</p>
+
+      <h2 id="contact">Contact</h2>
+      <p>For now, open an issue on the project's <a href="https://github.com/seelowbei/expenses-tracker/issues" rel="noreferrer">public GitHub issue tracker</a>. Anyone can read what you post there, so <strong>do not include personal data</strong>: no email address, receipts, screenshots of your ledger, links to Drive files or account details.</p>
+    </main>
+    <footer class="mx-auto flex max-w-3xl flex-wrap gap-x-5 px-4 pb-6 text-sm">
+      <a href="/" class="link inline-flex min-h-11 items-center">Home</a>
+      <a href="/terms" class="link inline-flex min-h-11 items-center">Terms</a>
+    </footer>
+  </body>
+</html>

@@ -372,6 +372,8 @@ Usage is recorded in `usage_events`: `id`, `user_id` (cascade), `receipt_id` (se
 
 Deletion starts from the account menu. The dialog lists what goes and what stays, links to the Drive folder, exports any date range as CSV (one request per range, so it never claims to have exported everything) and requires typing DELETE. It first checks that the signed-in account is still the one it was opened for, since another tab may have switched accounts. A lost or failed response is checked against `/api/me` and never reported as a success.
 
+**Privacy and terms.** `/privacy` and `/terms` are static assets (`web/privacy.html`, `web/terms.html`): no script, no Worker request, readable signed out, linked from every page of the app. Update them in the same change as anything they describe: data stored, scopes, logging, AI processing, retention, deletion, limits.
+
 **Google projects.** Production keeps the current project, because `drive.file` access belongs to the project and moving it would lose existing receipt files. Staging and local use a second project whose consent screen stays in Testing.
 
 ### Ledger CSV export (November 19, 2026)

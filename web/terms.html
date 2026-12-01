@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0F766E" />
+    <meta name="description" content="The terms for using the Expense Tracker beta." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/src/index.css" />
+    <title>Terms · Expense Tracker</title>
+  </head>
+  <body>
+    <header class="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div class="mx-auto flex max-w-3xl items-center gap-3 px-4 py-2.5">
+        <img src="/logo.svg" alt="" class="size-8" />
+        <a href="/" class="link inline-flex min-h-11 items-center font-semibold">Expense Tracker</a>
+      </div>
+    </header>
+    <main class="legal mx-auto max-w-3xl px-4 py-6">
+      <h1>Terms</h1>
+      <p class="muted text-sm">Last updated December 1, 2026</p>
+
+      <p>These terms apply to your use of Expense Tracker. "The operator" means the person who runs this site. The <a href="/privacy">privacy page</a> explains what happens to your data.</p>
+
+      <h2>A beta</h2>
+      <p>The app is an experimental beta, offered free of charge. It may contain mistakes, change, lose data, be unavailable or stop, without notice. Nothing here promises support or availability. Keep your own records of anything that matters to you.</p>
+
+      <h2>Accounts and limits</h2>
+      <ul>
+        <li>You need a Google account and must allow the app to save files in your Google Drive.</li>
+        <li>The beta has room for at most 50 accounts, and may have fewer places open. Being able to reach the sign-in page does not mean a place is free.</li>
+        <li>Each account can use at most 5 slots a day. An accepted upload uses one, and so does each manual retry. Slots reset at <strong>midnight Singapore time</strong>. Your current limit is shown when you sign in. The operator's own account has no daily limit.</li>
+        <li>A receipt can be retried manually at most 3 times.</li>
+        <li>Reading receipts also depends on a daily AI quota shared by everyone, which resets separately at 08:00 Singapore time. Receipts may have to wait for it.</li>
+        <li>The limits can change.</li>
+      </ul>
+
+      <h2>Check what the AI reads</h2>
+      <p>AI reads your receipts and suggests the merchant, date, amounts, category and other details. <strong>It can be wrong, including when a receipt is not marked for review.</strong> Check every entry against the receipt before you rely on it. The app does not give financial, tax, accounting or legal advice.</p>
+
+      <h2>Your receipts</h2>
+      <p>Your receipts and ledger remain yours. By uploading a receipt you ask the app to save it to your Google Drive, send it to Cloudflare Workers AI to be read, and store the details, as the <a href="/privacy">privacy page</a> describes. Only upload files you are allowed to use this way. Receipt files are stored in your own Drive and use your own storage there.</p>
+
+      <h2>Fair use</h2>
+      <p>Please do not:</p>
+      <ul>
+        <li>get around the limits, for example with several accounts or by deleting and creating them again;</li>
+        <li>upload harmful or unlawful files, or files meant to trick or overload the app;</li>
+        <li>try to reach other people's data, or disrupt the app.</li>
+      </ul>
+      <p>The operator can block an account. A blocked account cannot be used, and its waiting receipts are not processed.</p>
+
+      <h2>Leaving</h2>
+      <p>You can delete your account at any time from the account menu while you can sign in. Deletion cannot be undone in the app. <a href="/privacy#deletion">What is deleted and what stays</a> is on the privacy page. You can export your ledger as CSV first; the export does not include line items or receipt files.</p>
+
+      <h2>No warranty</h2>
+      <p>The app is provided as it is, without promises that it is accurate, secure, available or fit for a particular purpose. Nothing in these terms limits rights that the law does not allow to be limited.</p>
+
+      <h2>Changes</h2>
+      <p>These terms may change as the app does. The date at the top says when they last did. The app does not send notices of changes.</p>
+
+      <h2 id="contact">Contact</h2>
+      <p>For now, open an issue on the project's <a href="https://github.com/seelowbei/expenses-tracker/issues" rel="noreferrer">public GitHub issue tracker</a>. Anyone can read what you post there, so <strong>do not include personal data</strong>: no email address, receipts, screenshots of your ledger, links to Drive files or account details.</p>
+    </main>
+    <footer class="mx-auto flex max-w-3xl flex-wrap gap-x-5 px-4 pb-6 text-sm">
+      <a href="/" class="link inline-flex min-h-11 items-center">Home</a>
+      <a href="/privacy" class="link inline-flex min-h-11 items-center">Privacy</a>
+    </footer>
+  </body>
+</html>

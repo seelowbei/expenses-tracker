@@ -108,7 +108,19 @@ export function App() {
         <SignIn />
       )}
       </div>
+      <Footer newTab={!!me.data} />
     </div>
+  );
+}
+
+/** Static pages outside the SPA (web/privacy.html, web/terms.html). `newTab` keeps an upload or edit in progress. */
+function Footer({ newTab }: { newTab: boolean }) {
+  const target = newTab ? { target: "_blank", rel: "noreferrer" } : {};
+  return (
+    <footer className="mx-auto flex w-full max-w-6xl flex-wrap justify-center gap-x-5 px-4 pb-4 text-sm">
+      <a href="/privacy" className="link inline-flex min-h-11 items-center" {...target}>Privacy</a>
+      <a href="/terms" className="link inline-flex min-h-11 items-center" {...target}>Terms</a>
+    </footer>
   );
 }
 
