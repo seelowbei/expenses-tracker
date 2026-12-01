@@ -94,7 +94,7 @@ authRoutes.get("/google/callback", async (c) => {
   // Before the consent redirect below: being sent back to Google only to be refused would be pointless.
   const subHash = await deletedAccountHash(c.env.SESSION_SECRET, result.claims.sub);
   const deletedToday = () => recentlyDeleted(db, subHash, new Date());
-  if (!existing && (await deletedToday())) return fail("account_recently_deleted");
+  if (!existing && (await deletedToday())) return refuseNew("account_recently_deleted");
 
   // Google's granular consent lets the user untick Drive access.
   if (!result.grantedScopes.includes(DRIVE_FILE_SCOPE)) return fail("drive_scope_missing");
@@ -113,14 +113,14 @@ authRoutes.get("/google/callback", async (c) => {
   if (existing) user = await db.update(users).set(profile).where(eq(users.id, existing.id)).returning().get();
   if (!user) {
     // New, or deleted since the read above. Without a refresh token (that second case) a new account is useless.
-    if (!refreshTokenEnc) return fail((await deletedToday()) ? "account_recently_deleted" : "auth_expired");
+    if (!refreshTokenEnc) return (await deletedToday()) ? refuseNew("account_recently_deleted") : fail("auth_expired");
     user = await createUser(
       db,
       { id: crypto.randomUUID(), googleSub: result.claims.sub, email, name, defaultCurrency: c.env.DEFAULT_CURRENCY || "SGD", refreshTokenEnc, createdAt: nowIso() },
       subHash,
       policy.signupCap(email),
     );
-    if (!user) return (await deletedToday()) ? fail("account_recently_deleted") : refuseNew("signup_full");
+    if (!user) return refuseNew((await deletedToday()) ? "account_recently_deleted" : "signup_full");
   }
 
   cacheAccessToken(user.id, result.accessToken, result.expiresIn);
@@ -137,7 +137,7 @@ authRoutes.get("/google/callback", async (c) => {
   } catch (e) {
     if (!(e instanceof AccountGoneError)) throw e;
     clearAccessToken(user.id);
-    return fail((await deletedToday()) ? "account_recently_deleted" : "auth_expired");
+    return (await deletedToday()) ? refuseNew("account_recently_deleted") : fail("auth_expired");
   }
   setSessionCookie(c, session.token, session.expiresAt);
   log("signed_in", {});

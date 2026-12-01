@@ -333,11 +333,11 @@ describe("deleted_accounts", () => {
 });
 
 describe("signing up again", () => {
-  const signInAs = (sub: string, over: { env?: Partial<Bindings>; refreshToken?: string | null; email?: string; scope?: string } = {}) => {
+  const signInAs = (sub: string, over: { env?: Partial<Bindings>; refreshToken?: string | null; email?: string; scope?: string; revoke?: () => Response } = {}) => {
     const g = fakeGoogle({
       [TOKEN_URL]: () => tokenResponse({ sub, email: over.email ?? "alice@example.com", scope: over.scope, refreshToken: over.refreshToken === null ? undefined : (over.refreshToken ?? "rt-again") }),
       [FOLDER_URL]: () => json({ id: "folder-new" }),
-      [REVOKE_URL]: revokeOk,
+      [REVOKE_URL]: over.revoke ?? revokeOk,
     });
     return signIn(g, "/auth/google", over.env).then(({ res }) => ({ g, res, location: res.headers.get("Location"), session: setCookies(res).get(SESSION_COOKIE) }));
   };
@@ -351,14 +351,15 @@ describe("signing up again", () => {
     return `sub-${user.id}`;
   };
 
-  it("is refused until midnight in Singapore, storing nothing and revoking nothing, then allowed", async () => {
+  it("is refused until midnight in Singapore, storing nothing and revoking the new grant, then allowed", async () => {
     const sub = await deleted();
     for (const at of [NOW.toISOString(), "2026-12-01T15:59:59.999Z"]) {
       vi.setSystemTime(new Date(at));
       const { location, session, g } = await signInAs(sub);
       expect(location).toBe("/?error=account_recently_deleted");
       expect(session).toBeUndefined();
-      expect(g.calls.map((c) => c.key)).toEqual([TOKEN_URL]);
+      expect(g.calls.map((c) => c.key)).toEqual([TOKEN_URL, REVOKE_URL]);
+      expect(revokedTokens(g)).toEqual(["rt-again"]);
       await expectNothingLeft(sub);
     }
     vi.setSystemTime(new Date(MIDNIGHT)); // the hash is still stored: the cron has not run
@@ -367,8 +368,35 @@ describe("signing up again", () => {
     expect(await decryptToken(env.TOKEN_ENC_KEY, user!.refreshTokenEnc!)).toBe("rt-again");
   });
 
-  it("is refused without another trip to Google's consent screen", async () => {
-    expect((await signInAs(await deleted(), { refreshToken: null })).location).toBe("/?error=account_recently_deleted");
+  it("is refused without another trip to Google's consent screen, revoking the access token", async () => {
+    const { location, g } = await signInAs(await deleted(), { refreshToken: null });
+    expect(location).toBe("/?error=account_recently_deleted");
+    expect(revokedTokens(g)).toHaveLength(1);
+    expect(revokedTokens(g)[0]).toBeTruthy();
+  });
+
+  it.each([
+    ["fails", () => new Response(null, { status: 503 })],
+    ["cannot be reached", () => { throw new TypeError("fetch failed"); }],
+  ])("is still refused when the revoke %s", async (_, revoke) => {
+    const sub = await deleted();
+    const { location, g } = await signInAs(sub, { revoke });
+    expect(location).toBe("/?error=account_recently_deleted");
+    expect(revokedTokens(g)).toEqual(["rt-again"]);
+    await expectNothingLeft(sub);
+  });
+
+  it("does not revoke when a parallel sign-in has registered the account meanwhile", async () => {
+    const sub = await deleted();
+    let reads = 0;
+    const hook = async () => {
+      // The second lookup is the one just before the revoke.
+      if (++reads === 2) await db().insert(users).values({ id: crypto.randomUUID(), googleSub: sub, email: "alice@example.com", createdAt: NOW.toISOString() });
+    };
+    const { location, g } = await signInAs(sub, { env: { DB: d1WithHook(/^select .* from "users" where "users"."google_sub"/i, hook) } });
+    expect(reads).toBe(2);
+    expect(location).toBe("/?error=account_recently_deleted");
+    expect(revokedTokens(g)).toEqual([]);
   });
 
   it("is refused whatever address the Google account has now, and does not touch other people", async () => {
@@ -408,7 +436,8 @@ describe("signing up again", () => {
       const sub = `sub-${user.id}`;
       let status: number | undefined;
       const hook = async () => { status ??= await deleteAccountAs(user.cookie); };
-      const { location, session } = await signInAs(sub, { env: { DB: d1WithHook(sql, hook) } });
+      const { location, session, g } = await signInAs(sub, { env: { DB: d1WithHook(sql, hook) } });
+      expect(revokedTokens(g)).toEqual(["rt-again"]);
       expect(status).toBe(200);
       expect(location).toBe("/?error=account_recently_deleted");
       expect(session).toBeUndefined();
@@ -419,7 +448,8 @@ describe("signing up again", () => {
       // Both checks before the insert see no hash; the deletion commits just before the insert itself runs.
       const sub = "sub-racer";
       const hook = async () => { await db().insert(deletedAccounts).values({ subHash: await deletedAccountHash(env.SESSION_SECRET, sub), expiresAt: MIDNIGHT }); };
-      const { location } = await signInAs(sub, { env: { DB: d1WithHook(/^insert into "users"/i, hook) } });
+      const { location, g } = await signInAs(sub, { env: { DB: d1WithHook(/^insert into "users"/i, hook) } });
+      expect(revokedTokens(g)).toEqual(["rt-again"]);
       expect(location).toBe("/?error=account_recently_deleted");
       await expectNothingLeft(sub);
     });
@@ -427,7 +457,9 @@ describe("signing up again", () => {
     it("says so when the account vanished mid-sign-in and Google sent no refresh token", async () => {
       const user = await seedUser();
       const DB = d1WithHook(/^update "users"/i, async () => { await deleteAccountAs(user.cookie); });
-      expect((await signInAs(`sub-${user.id}`, { refreshToken: null, env: { DB } })).location).toBe("/?error=account_recently_deleted");
+      const { location, g } = await signInAs(`sub-${user.id}`, { refreshToken: null, env: { DB } });
+      expect(location).toBe("/?error=account_recently_deleted");
+      expect(revokedTokens(g)).toHaveLength(1);
       await expectNothingLeft(`sub-${user.id}`);
     });
 
