@@ -16,7 +16,13 @@ describe("messages", () => {
     expect(sessionNotice(PLAIN)).toBeNull();
     expect(sessionNotice(BLOCKED)).toBe(signInNotice("account_blocked"));
     expect(sessionNotice(new ApiError(401, "drive_disconnected"))).toBe(signInNotice("drive_disconnected"));
-    for (const code of ["http_401", "account_deleted", "toString"]) expect(sessionNotice(new ApiError(401, code))).toMatch(/signed out/);
+    for (const code of ["http_401", "toString"]) expect(sessionNotice(new ApiError(401, code))).toMatch(/signed out/);
+  });
+
+  it("explains a deleted account in its own words, not as a sign-out", () => {
+    expect(sessionNotice(new ApiError(401, "account_deleted"))).toMatch(/was deleted/);
+    expect(uploadNotice(new ApiError(401, "account_deleted"))).not.toMatch(/signed out/);
+    expect(signInNotice("account_recently_deleted")).toMatch(/deleted today.*midnight Singapore time/);
   });
 
   it("says nothing for errors that are not a 401", () => {

@@ -370,6 +370,8 @@ Usage is recorded in `usage_events`: `id`, `user_id` (cascade), `receipt_id` (se
 
 `deleted_accounts` holds `sub_hash` (an HMAC of the Google subject, keyed from `SESSION_SECRET` for this purpose only) and `expires_at` (the next Singapore midnight). Until then, signing up again is refused with `account_recently_deleted`, so deleting an account cannot reset the allowance. The check is a condition inside the insert that creates an account, so a sign-in already in progress when the account is deleted cannot recreate it, and a session is only stored while its user exists. The daily cron purges expired rows.
 
+Deletion starts from the account menu. The dialog lists what goes and what stays, links to the Drive folder, exports any date range as CSV (one request per range, so it never claims to have exported everything) and requires typing DELETE. It first checks that the signed-in account is still the one it was opened for, since another tab may have switched accounts. A lost or failed response is checked against `/api/me` and never reported as a success.
+
 **Google projects.** Production keeps the current project, because `drive.file` access belongs to the project and moving it would lose existing receipt files. Staging and local use a second project whose consent screen stays in Testing.
 
 ### Ledger CSV export (November 19, 2026)

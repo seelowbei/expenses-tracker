@@ -9,7 +9,11 @@ const MESSAGES: Record<string, string> = {
   drive_disconnected: "Google Drive was disconnected. Sign in again to reconnect.",
   signup_full: "The beta is full, so no account was created. Please try again later.",
   account_blocked: "This account can no longer use Expense Tracker.",
+  account_deleted: "This account was deleted. Your receipt files are still in your Google Drive.",
+  account_recently_deleted: "This account was deleted today. You can sign up again after midnight Singapore time.",
 };
+
+export const DELETE_SIGNED_OUT = "You were signed out before your account could be deleted from this tab. If you still want to delete it, sign in again.";
 
 const SESSION_ENDED = "You were signed out. Please sign in again.";
 

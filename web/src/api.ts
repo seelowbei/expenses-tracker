@@ -3,6 +3,7 @@ import type { ReviewCreate, ReviewDetail, ReceiptPage } from "../../worker/src/c
 import { ApiError } from "./api-error";
 import { nullIfSignedOut } from "./session-notice";
 export { ApiError } from "./api-error";
+import type { AccountDelete, AccountDeleted } from "../../worker/src/contracts/account";
 import type { CategoryDto } from "../../worker/src/contracts/categories";
 import type { LedgerDetail, LedgerFilters, LedgerPage } from "../../worker/src/contracts/ledger";
 import type { LedgerPatch } from "../../worker/src/contracts/ledger-write";
@@ -85,6 +86,11 @@ export function uploadReceipt(file: File): Promise<{ receipt: Receipt }> {
 
 export const retryReceipt = (id: string) =>
   call<{ receipt: Receipt }>(`/api/receipts/${encodeURIComponent(id)}/retry`, { method: "POST" });
+
+export const deleteAccount = () =>
+  call<AccountDeleted>("/api/me", {
+    method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "DELETE" } satisfies AccountDelete),
+  });
 
 export const logout = () => call<void>("/auth/logout", { method: "POST" });
 

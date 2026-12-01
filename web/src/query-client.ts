@@ -15,6 +15,13 @@ export function clearSession(client: QueryClient, error?: unknown) {
   client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
 }
 
+/** After this tab deleted the account: results of earlier actions hold its data too. */
+export function clearDeletedAccount(client: QueryClient) {
+  clearSession(client);
+  client.setQueryData(NOTICE_KEY, "");
+  client.getMutationCache().clear();
+}
+
 export function createAppQueryClient() {
   const onError = (error: unknown) => {
     if (isSignedOut(error)) clearSession(client, error);
