@@ -5,7 +5,7 @@ import { csvCell, csvRow, decimalAmount } from "../lib/csv";
 import { categoryVisible } from "./ledger-category";
 import { parseLedgerQuery } from "./ledger-query";
 
-/** Bounds D1 rows and CSV work under the 10 ms CPU budget; two users rarely reach this in 12 months. */
+/** Bounds D1 rows and CSV work under the 10 ms CPU budget; one user rarely reaches this in 12 months. */
 export const EXPORT_MAX_ROWS = 5000;
 
 const HEADER = ["date", "time", "merchant", "category", "currency", "total", "tax", "payment_method", "status", "source", "reviewed_at", "notes", "receipt_link", "entry_id"];

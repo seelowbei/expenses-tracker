@@ -36,9 +36,15 @@ function usedSlots(db: Db, userId: string, now: Date): SQL<number> {
 const slotLeft = (db: Db, userId: string, limit: number | null, now: Date): SQL =>
   limit === null ? sql`1` : sql`(${usedSlots(db, userId, now)}) < ${limit}`;
 
-const retriesUsed = (db: Db, userId: string, receiptId: string): SQL<number> =>
-  sql<number>`(${db.select({ n: sql`count(*)` }).from(usageEvents)
-    .where(and(eq(usageEvents.userId, userId), eq(usageEvents.receiptId, receiptId), eq(usageEvents.kind, "retry")))})`;
+const eventsOf = (userId: string, receiptId: string, kind: "upload" | "retry") =>
+  and(eq(usageEvents.userId, userId), eq(usageEvents.receiptId, receiptId), eq(usageEvents.kind, kind));
+
+/** Retries since the receipt's last upload: a re-upload past the cap is an upload again, and starts a new set. */
+const retriesUsed = (db: Db, userId: string, receiptId: string): SQL<number> => {
+  const lastUpload = db.select({ at: sql`coalesce(max(${usageEvents.createdAt}), '')` }).from(usageEvents).where(eventsOf(userId, receiptId, "upload"));
+  return sql<number>`(${db.select({ n: sql`count(*)` }).from(usageEvents)
+    .where(and(eventsOf(userId, receiptId, "retry"), sql`${usageEvents.createdAt} >= (${lastUpload})`))})`;
+};
 
 export async function countUsedSlots(db: Db, userId: string, now: Date): Promise<number> {
   const row = await db.get<{ used: number }>(sql`SELECT ${usedSlots(db, userId, now)} AS used`);
@@ -67,6 +73,7 @@ export async function startUpload(db: Db, userId: string, file: UploadFile, limi
  * Takes over an existing receipt for another upload, holding a slot. A row without a Drive file is reused when its
  * upload failed, or when it has been `uploading` for longer than any real upload takes (the Worker died mid-request),
  * so it never blocks a retry. A failed receipt whose Drive file the user deleted is reusable too: it gets a new file.
+ * So is one that has used its retries, from the Singapore day after the last of them.
  * One conditional UPDATE: of two concurrent requests for the same file, only one gets the row, so Drive never
  * receives a second copy that the write-once rule would leave orphaned.
  */
@@ -81,19 +88,32 @@ export async function restartUpload(db: Db, userId: string, receiptId: string, f
     and(eq(receipts.status, "failed"), eq(receipts.error, "drive_file_missing")),
   );
   const retries = retriesUsed(db, userId, receiptId);
+  const capped = sql`${retries} >= ${MAX_RETRIES_PER_RECEIPT}`;
+  const retriedToday = exists(db.select({ id: usageEvents.id }).from(usageEvents)
+    .where(and(eventsOf(userId, receiptId, "retry"), eq(usageEvents.day, singaporeDay(now)))));
+  // Without the Drive file check: past the cap, the old file is kept until the new one is in Drive.
+  const startsOver = and(
+    capped,
+    or(
+      and(eq(receipts.status, "failed"), sql`${receipts.error} IS NOT 'unsupported_scanned_pdf'`),
+      and(eq(receipts.status, "uploading"), lt(receipts.createdAt, staleBefore(now))),
+    ),
+  );
+  const claimable = and(owned, or(reusable, startsOver));
   const [claimed, [state], [user]] = await db.batch([
     // created_at restarts with the attempt: it makes an in-flight upload look fresh, and identifies the attempt.
     db.update(receipts)
-      .set({ status: "uploading", error: null, mimeType: file.mimeType, sizeBytes: file.sizeBytes, createdAt: now.toISOString(), driveFileId: null, driveLink: null })
-      .where(and(owned, reusable, sql`${retries} < ${MAX_RETRIES_PER_RECEIPT}`, slotLeft(db, userId, limit, now)))
+      .set({ status: "uploading", error: null, mimeType: file.mimeType, sizeBytes: file.sizeBytes, createdAt: now.toISOString(),
+        driveFileId: sql`CASE WHEN ${capped} THEN ${receipts.driveFileId} END`, driveLink: sql`CASE WHEN ${capped} THEN ${receipts.driveLink} END` })
+      .where(and(claimable, or(sql`NOT (${capped})`, sql`NOT ${retriedToday}`), slotLeft(db, userId, limit, now)))
       .returning(),
-    db.select({ retries: retries.as("retries") }).from(receipts).where(and(owned, reusable)),
+    db.select({ refused: sql<number>`(${capped}) AND ${retriedToday}`.as("refused") }).from(receipts).where(claimable),
     account(db, userId),
   ]);
   if (claimed[0]) return { receipt: claimed[0] };
   if (!user) return { refused: "account_deleted" };
   if (!state) return { refused: "duplicate_receipt" };
-  return { refused: state.retries >= MAX_RETRIES_PER_RECEIPT ? "retry_limit_reached" : "daily_limit_reached" };
+  return { refused: state.refused ? "retry_limit_reached" : "daily_limit_reached" };
 }
 
 /** The row as this attempt claimed it: not after a later attempt took over a stale upload. */
@@ -107,7 +127,9 @@ const attempt = (r: Receipt) =>
 export async function acceptUpload(db: Db, r: Receipt, drive: { id: string; link: string }, now: Date):
   Promise<"accepted" | "superseded" | "account_deleted"> {
   const earlier = db.select({ id: usageEvents.id }).from(usageEvents)
-    .where(and(eq(usageEvents.userId, r.userId), eq(usageEvents.receiptId, r.id), eq(usageEvents.kind, "upload")));
+    .where(eventsOf(r.userId, r.id, "upload"));
+  // Past the cap, only a re-upload that starts over gets here.
+  const isRetry = and(exists(earlier), sql`${retriesUsed(db, r.userId, r.id)} < ${MAX_RETRIES_PER_RECEIPT}`);
   const [queued, , [user]] = await db.batch([
     db.update(receipts)
       .set({ driveFileId: drive.id, driveLink: drive.link, status: "queued", error: null, retryAfter: null })
@@ -115,7 +137,7 @@ export async function acceptUpload(db: Db, r: Receipt, drive: { id: string; link
       .returning({ id: receipts.id }),
     // changes() is the update just above: no event unless the receipt was queued.
     db.insert(usageEvents).select(
-      sql`SELECT ${crypto.randomUUID()}, ${r.userId}, ${r.id}, CASE WHEN ${exists(earlier)} THEN 'retry' ELSE 'upload' END, ${singaporeDay(now)}, ${now.toISOString()} WHERE changes() = 1`,
+      sql`SELECT ${crypto.randomUUID()}, ${r.userId}, ${r.id}, CASE WHEN ${isRetry} THEN 'retry' ELSE 'upload' END, ${singaporeDay(now)}, ${now.toISOString()} WHERE changes() = 1`,
     ),
     account(db, r.userId),
   ]);

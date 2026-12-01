@@ -237,7 +237,7 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
         <div ref={detailsPane} className={`${pane === "details" ? "block" : "hidden"} h-full min-h-0 min-w-0 space-y-5 overflow-y-auto p-4 sm:p-6 lg:block`}>
           <div>
             <h3 className="font-semibold">Expense details</h3>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{base ? "Check these values against the receipt. You can confirm them without making changes." : "Some fields could not be read. Complete the required details to add this expense to your ledger."}</p>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{base ? "Check these values against the receipt. You can confirm them without making changes." : review?.receipt.status === "failed" ? "This receipt couldn't be read. Enter its details to add this expense to your ledger." : "Some fields could not be read. Complete the required details to add this expense to your ledger."}</p>
           </div>
           {!!reasons?.length && <details open={pending} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
             <summary className="cursor-pointer py-1 font-medium">{pending ? "What to check" : "Original extraction warnings"}</summary>

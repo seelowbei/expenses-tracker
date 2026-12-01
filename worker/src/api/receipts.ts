@@ -16,7 +16,7 @@ import { sniffMime, type AllowedMime } from "../lib/sniff";
 import { receiptReviewRoutes } from "./receipt-review";
 import { receiptFileRoutes } from "./receipt-file";
 import { reviewDraft } from "../contracts/review-draft";
-import { ReceiptCursor, type ReviewDetail, type ReceiptPage } from "../contracts/review";
+import { canEnter, ReceiptCursor, type ReviewDetail, type ReceiptPage } from "../contracts/review";
 import { StoredReasons } from "../contracts/ledger";
 import { readReviewReceipt, readReceiptPage } from "../db/review";
 import { categoriesFor } from "../db/categories";
@@ -103,8 +103,9 @@ receiptRoutes.get("/:id", async (c) => {
   const row = await readReviewReceipt(c.var.db, c.var.user.id, c.req.param("id"));
   if (!row) return c.json({ error: "not_found" }, 404);
   const { receipt, entryId } = row;
-  const draft = !entryId && receipt.status === "needs_review" && receipt.error === "invalid_output"
-    ? reviewDraft(receipt.rawExtraction, await categoriesFor(c.var.db, c.var.user.id)) : null;
+  const draft = entryId || !canEnter({ ...receipt, hasFile: receipt.driveFileId !== null }) ? null
+    : receipt.status === "failed" ? { currency: c.var.user.defaultCurrency }
+    : reviewDraft(receipt.rawExtraction, await categoriesFor(c.var.db, c.var.user.id));
   const body: ReviewDetail = { receipt: toReceiptDto(receipt), entryId, draft };
   return c.json(body);
 });
@@ -179,9 +180,10 @@ receiptRoutes.post("/", async (c) => {
       clearSessionCookie(c);
       return c.json({ error: "drive_disconnected", receiptId: r.id }, 401);
     }
-    const code = e instanceof DriveError && e.kind === "unavailable" ? "drive_unavailable" : "drive_error";
+    const code = e instanceof DriveError && e.kind === "unavailable" ? "drive_unavailable"
+      : e instanceof DriveError && e.kind === "full" ? "drive_full" : "drive_error";
     if (!(await failWith(code))) return accountDeleted(c, r.id);
-    return c.json({ error: code, receiptId: r.id }, 502);
+    return c.json({ error: code, receiptId: r.id }, code === "drive_full" ? 409 : 502);
   }
 
   const accepted = await acceptUpload(db, r, { id: uploaded.id, link: uploaded.webViewLink }, new Date());

@@ -1,5 +1,6 @@
 // Category lookups for the pipeline (and M4's categories API): the user's own plus the system defaults.
 import { and, eq, isNull, notExists, or, sql } from "drizzle-orm";
+import { CUSTOM_CATEGORY_MAX } from "../contracts/categories";
 import type { Db } from "./client";
 import { categories, users, type Category } from "./schema";
 
@@ -38,12 +39,14 @@ export async function createCategory(db: Db, userId: string, name: string) {
     visibleTo(userId),
     or(eq(categories.slug, slug), sql`lower(${categories.name}) = lower(${name})`),
   ));
-  // A single statement checks visibility and inserts against the same database state.
-  return db.insert(categories).select(db.select({
+  const own = db.select({ n: sql`count(*)` }).from(categories).where(eq(categories.userId, userId));
+  // One statement checks visibility and the cap and inserts; the batch lets the next one explain a refusal.
+  const [created, conflicting] = await db.batch([db.insert(categories).select(db.select({
     id: sql<string>`${id}`.as("id"),
     userId: users.id,
     slug: sql<string>`${slug}`.as("slug"),
     name: sql<string>`${name}`.as("name"),
-  }).from(users).where(and(eq(users.id, userId), notExists(conflicts))))
-    .returning({ id: categories.id, slug: categories.slug, name: categories.name }).get();
+  }).from(users).where(and(eq(users.id, userId), notExists(conflicts), sql`(${own}) < ${CUSTOM_CATEGORY_MAX}`)))
+    .returning({ id: categories.id, slug: categories.slug, name: categories.name }), conflicts]);
+  return created[0] ?? (conflicting.length ? "category_exists" : "category_limit_reached");
 }

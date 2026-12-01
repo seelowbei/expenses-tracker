@@ -1,5 +1,5 @@
 // Opaque session tokens: the cookie holds 32 random bytes, D1 stores only their SHA-256.
-import { eq, sql } from "drizzle-orm";
+import { eq, lte, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Db } from "../db/client";
@@ -65,6 +65,12 @@ export async function validateSession(db: Db, token: string, now = new Date()): 
 
 export async function deleteUserSessions(db: Db, userId: string): Promise<void> {
   await db.delete(sessions).where(eq(sessions.userId, userId));
+}
+
+/** A system job: removes every session that has ended. Returns how many. */
+export async function purgeExpiredSessions(db: Db, now: Date): Promise<number> {
+  const purged = await db.delete(sessions).where(lte(sessions.expiresAt, now.toISOString())).returning({ expiresAt: sessions.expiresAt });
+  return purged.length;
 }
 
 export function setSessionCookie(c: Context, token: string, expiresAt: Date): void {
