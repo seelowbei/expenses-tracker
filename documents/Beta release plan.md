@@ -1,6 +1,6 @@
 # Public beta release plan (5 users)
 
-Status: B0–B4.4 built. B4.6–B4.10, from the Dec 1, 2026 review, the optional B4.5 and B5 to do. Planned Nov 30, 2026. D1–D31 decided. Task status is in the overview.
+Status: B0–B4.4 built. B4.6–B4.11, from the Dec 1, 2026 review, the optional B4.5 and B5 to do. Planned Nov 30, 2026. D1–D31 decided. Task status is in the overview.
 
 ## Rules
 
@@ -133,6 +133,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.8 | Operator account-deletion procedure | – | To do |
 | B4.9 | Re-apply deletions after a D1 restore | B4.8 | To do |
 | B4.10 | Triage the review's smaller gaps | – | To do |
+| B4.11 | Correct conflicting and outdated text | B4.10 | To do |
 | B5.7 (you choose) | Private contact on the public pages | B4.1 | To do |
 | B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except B4.5, B5.7 | To do |
 | B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
@@ -189,7 +190,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [x] **B4.4** "Service busy" banner for Error 1027.
 - [ ] **B4.5** *(you, optional)* One free-plan WAF rate-limiting rule on `/api/*` and `/auth/*`. Free counts by IP over 10 s only, so set it loosely. The spec's "no rate limiting" was accepted for two users and says to revisit.
 
-Found by the code review of Dec 1, 2026. The options are suggestions: nothing in B4.6–B4.10 is decided yet.
+Found by the code review of Dec 1, 2026. The options are suggestions: nothing in B4.6–B4.11 is decided yet.
 
 - [ ] **B4.6** *(you decide)* Receipts that stay failed. After 3 retries, Retry answers `retry_limit_reached`, uploading the file again answers `duplicate_receipt`, and review accepts only `invalid_output`, so an AI outage can make a receipt unusable for good. This conflicts with the "recoverable `failed` state" rule in `AGENTS.md`. Options: let the user enter a failed receipt by hand, or record the exception in the spec and `AGENTS.md`.
   *Done when:* it is decided, and built or recorded.
@@ -200,17 +201,29 @@ Found by the code review of Dec 1, 2026. The options are suggestions: nothing in
 - [ ] **B4.9** Restoring D1 (B5.4's fallback) brings back accounts deleted after the restore point, and loses newer `deleted_accounts` and `usage_events` rows.
   *Done when:* the restore procedure says how later deletions are found and re-applied before the app opens again.
 - [ ] **B4.10** Triage. For each: fix, accept or defer, with the reason written here.
-  - Capacity: the estimate leaves out automatic redeliveries, up to 4 deliveries per run with up to 2 model calls each. Failed calls record no neurons, so the guard can read low.
-  - Logs: Cloudflare's invocation logs include request URLs, so the OAuth callback's `code` is logged. The privacy page says so, but `AGENTS.md` allows only ids, statuses and error codes. Option: `invocation_logs: false`. Check the Workers Logs pricing that applies from Dec 1, 2026.
-  - A Google refresh error other than `invalid_grant` does not disconnect the user or ask them to reconnect. What Google returns for an old token with a new client was to be checked in B0.4.
-  - A full Drive (403) shows "Upload failed; try again".
-  - The spec promises 10 MB files; the limit is 5 MB until the resumable upload, which no beta task covers.
-  - Expired session rows stay until the cookie is used again or the account is deleted.
-  - A block matches addresses only: someone who deletes their account and then changes address is not matched (D5, D7).
-  - Make B4.5 required? The 100,000 daily requests are shared and `/auth/*` is public.
-  - Queue consumer CPU on the Free plan: Cloudflare's Workers and Queues pages disagree.
-  - Outdated text: the spec's Llama rates and 37 neurons per receipt; the README's error 1101, Node 22+ and "planned" layout; `AGENTS.md`'s beta status; comments in `ledger-export.ts` (two users) and `agent/usage.ts` (Gemma as eval-only).
-  - `pnpm --filter worker types` takes variable names from the local secrets file; it should pass the sample template with `--env-file`, as the generated file's header does.
+  - [ ] Capacity: the estimate leaves out automatic redeliveries, up to 4 deliveries per run with up to 2 model calls each. Failed calls record no neurons, so the guard can read low.
+  - [ ] Logs: Cloudflare's invocation logs include request URLs, so the OAuth callback's `code` is logged. The privacy page says so, but `AGENTS.md` allows only ids, statuses and error codes. Option: `invocation_logs: false`. Check the Workers Logs pricing that applies from Dec 1, 2026.
+  - [ ] A Google refresh error other than `invalid_grant` does not disconnect the user or ask them to reconnect. What Google returns for an old token with a new client was to be checked in B0.4.
+  - [ ] A full Drive (403) shows "Upload failed; try again".
+  - [ ] The spec promises 10 MB files; the limit is 5 MB until the resumable upload, which no beta task covers.
+  - [ ] Expired session rows stay until the cookie is used again or the account is deleted.
+  - [ ] A block matches addresses only: someone who deletes their account and then changes address is not matched (D5, D7).
+  - [ ] Make B4.5 required? The 100,000 daily requests are shared and `/auth/*` is public.
+  - [ ] Queue consumer CPU on the Free plan: Cloudflare's Workers and Queues pages disagree.
+  - [ ] `pnpm --filter worker types` takes variable names from the local secrets file; it should pass the sample template with `--env-file`, as the generated file's header does.
+  - [ ] Anything merged between the B5.2 staging check and the release tag ships unchecked. Option: B5.4 compares the tag with the commit B5.2 checked, and repeats the affected checks. The same applies to later releases.
+  - [ ] B5.7: GitHub private vulnerability reporting is already on (`SECURITY.md`), but covers security reports, not deletion requests. Keep the two apart on the public pages.
+
+- [ ] **B4.11** Correct conflicting and outdated text.
+  - [ ] `AGENTS.md`, "Spec revisions not yet in code": reads as if none of the beta is built; B1–B4.4 are. Its "Status" does not mention them either.
+  - [ ] D5 says a block "survives account deletion", but it matches addresses only: reword it and D7 to match what B4.10 decides.
+  - [ ] Spec, "Usage accounting": gives Llama 3.2's neuron rates only. Gemma 4: 9,091 neurons per million input tokens, 27,273 output.
+  - [ ] Spec, limits table: about 37 neurons and 130–270 receipts a day, measured on Llama. README, "Free-plan limits": about 100–200.
+  - [ ] Spec, "Overview" and "Security": 10 MB uploads, against the 5 MB limit in force (B4.10). The API table lists `resumable` and `complete`, which do not exist yet.
+  - [ ] CPU limit error: the spec's risk table and the README say 1101; B5.6 says 1102.
+  - [ ] Node version: README says 22+, the spec's workflow sketch 22, CI and deploy use 26.
+  - [ ] README: the layout is still "planned", and the status does not mention the beta work.
+  - [ ] Code comments: `api/ledger-export.ts` assumes two users; `agent/usage.ts` lists Gemma under eval-only models.
 
 ### B5 — Release (last, in this order)
 
@@ -245,5 +258,6 @@ Found by the code review of Dec 1, 2026. The options are suggestions: nothing in
 
 - Verified on SQLite with the current migrations: cascade delete leaves no rows; the capped insert refuses when full.
 - Confirmed in Google and Cloudflare docs: non-sensitive scopes need no mandatory verification; Testing mode has a 100-user list and 7-day expiry; Workers Free 100,000 requests/day and 10 ms CPU; D1 Time Travel 7 days; one WAF rule on Free.
-- **To check (B5.5):** that the console lists `drive.file` as non-sensitive, and whether tokens issued in Testing outlive publishing. Brand verification requirements were read in Google's docs as search extracts on Dec 1, 2026.
+- Google's Drive API docs list `drive.file` as non-sensitive (read Dec 1, 2026).
+- **To check (B5.5):** that the console does too, and whether tokens issued in Testing outlive publishing. Brand verification requirements were read in Google's docs as search extracts on Dec 1, 2026.
 - **To check:** revoking a token appears to remove the grant for the **whole Google Cloud project**. Separate projects (D1) keep staging deletions from affecting production either way. Also check in B0.4 what Google returns for an old refresh token used with a new client.
