@@ -374,7 +374,7 @@ Deletion starts from the account menu. The dialog lists what goes and what stays
 
 **Privacy and terms.** `/privacy` and `/terms` are static assets (`web/privacy.html`, `web/terms.html`): no script, no Worker request, readable signed out, linked from every page of the app. Update them in the same change as anything they describe: data stored, scopes, logging, AI processing, retention, deletion, limits.
 
-The sign-in page and the terms state the ceilings as "at most 50 accounts" and "at most 5 a day", which stays true while an environment allows fewer. They are fixed text: no endpoint exposes the cap or the number of accounts. Raising `MAX_USERS` above 50 or `DAILY_UPLOAD_LIMIT` above 5 needs the text changed first.
+The sign-in page and the terms say that accounts and daily uploads are limited, without numbers: no page or endpoint publishes the cap or the number of accounts, and signed-in users see their own daily limit. Asset paths are case-sensitive, so the SPA, which is served for `/Privacy`, redirects such paths to the exact one. The privacy page commits to Google's Limited Use requirements: using Google user data in a new way needs notice and consent first.
 
 **Google projects.** Production keeps the current project, because `drive.file` access belongs to the project and moving it would lose existing receipt files. Staging and local use a second project whose consent screen stays in Testing.
 
