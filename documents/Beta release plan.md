@@ -1,6 +1,6 @@
 # Public beta release plan (50 users)
 
-Status: planned, Nov 30, 2026. D1–D16 decided. Task status is in the overview.
+Status: planned, Nov 30, 2026. D1–D23 decided. Task status is in the overview.
 
 ## Rules
 
@@ -16,7 +16,7 @@ Status: planned, Nov 30, 2026. D1–D16 decided. Task status is in the overview.
 | Owner | The account matching `OWNER_EMAIL` has no daily limit. The 3-retry cap and Workers AI's daily quota still apply |
 | Account deletion | Removes all D1 data, revokes Google access, keeps Drive files |
 
-## Decisions (D1–D5: Nov 30, 2026; D6–D16: Dec 1, 2026)
+## Decisions (D1–D5: Nov 30, 2026; D6–D23: Dec 1, 2026)
 
 | # | Question | Decision |
 | --- | --- | --- |
@@ -36,6 +36,13 @@ Status: planned, Nov 30, 2026. D1–D16 decided. Task status is in the overview.
 | D14 | What does the upload card show the owner, and at a limit of 0? | The owner sees no slots line. At 0: "Uploads and retries are turned off for now." |
 | D15 | What if refreshing `/api/me` fails? | The page stays open with the last known slots, so a batch is not cut off. The server still enforces the limits |
 | D16 | Uploads the old Worker accepts after migration `0004` runs? | Accepted as is: they use no slot, and a later `drive_file_missing` re-upload counts as a first upload. No second backfill |
+| D17 | Revoke the new Google grant when signing up again is refused with `account_recently_deleted`? | Yes, best effort, as for `signup_full`. Never when the Google account has an account here |
+| D18 | Does the same-day block on signing up again apply to the owner? | Yes |
+| D19 | The account is deleted while its queue message is being sent? | The upload or retry answers `account_deleted`, and the consumer drops the message before any Drive or AI call |
+| D20 | How does someone whose Drive is disconnected delete their account? | They sign in again, which reconnects Drive. The deletion then revokes it |
+| D21 | Delete when the refresh token cannot be decrypted? | Yes, with `googleRevoked: false` and a link to Google's permissions page |
+| D22 | Where is Sign out? | In the account menu, with Delete account |
+| D23 | The account is deleted after the last check before the first AI call? | That call and its repair call may still run. Nothing from them is stored |
 
 ## Design
 
@@ -52,7 +59,7 @@ All new config is optional in Pulumi, so a missing value restricts the app inste
 
 Owner matching is case-insensitive against the Google-verified email stored at the last sign-in. It is decided on the server, never from request input.
 
-**User cap.** The callback updates an existing `google_sub`. Otherwise it runs one `INSERT … SELECT … WHERE (SELECT count(*) FROM users) < MAX_USERS … ON CONFLICT`, so two sign-ins cannot both take place 50. No row returned means `signup_full`, with nothing stored and no Drive folder created. By then the user has granted Drive access at Google, so a new sign-in refused with `signup_full` or `account_blocked` also revokes that grant, best effort (D8 covers the other failures). (Tested against this schema in SQLite.)
+**User cap.** The callback updates an existing `google_sub`. Otherwise it runs one `INSERT … SELECT … WHERE (SELECT count(*) FROM users) < MAX_USERS … ON CONFLICT`, so two sign-ins cannot both take place 50. No row returned means `signup_full`, with nothing stored and no Drive folder created. By then the user has granted Drive access at Google, so a new sign-in refused with `signup_full`, `account_blocked` or `account_recently_deleted` (D17) also revokes that grant, best effort (D8 covers the other failures). (Tested against this schema in SQLite.)
 
 **Daily allowance.** A new `usage_events` table: `id`, `user_id` (cascade), `receipt_id` (set null), `kind` (`upload` or `retry`), `day` (`YYYY-MM-DD`, Singapore), `created_at`. A column on `receipts` is not enough: one receipt can use slots on several days.
 
