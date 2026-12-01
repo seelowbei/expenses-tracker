@@ -1,6 +1,6 @@
 # Public beta release plan (50 users)
 
-Status: planned, Nov 30, 2026. D1–D5 decided. Task status is in the overview.
+Status: planned, Nov 30, 2026. D1–D10 decided. Task status is in the overview.
 
 ## Rules
 
@@ -16,7 +16,7 @@ Status: planned, Nov 30, 2026. D1–D5 decided. Task status is in the overview.
 | Owner | The account matching `OWNER_EMAIL` has no daily limit. The 3-retry cap and Workers AI's daily quota still apply |
 | Account deletion | Removes all D1 data, revokes Google access, keeps Drive files |
 
-## Decisions (Nov 30, 2026)
+## Decisions (D1–D5: Nov 30, 2026; D6–D10: Dec 1, 2026)
 
 | # | Question | Decision |
 | --- | --- | --- |
@@ -25,6 +25,11 @@ Status: planned, Nov 30, 2026. D1–D5 decided. Task status is in the overview.
 | D3 | Delete then re-register would reset the 5 uploads. How to stop it? | Block re-registration until the next Singapore midnight, using a keyed hash of the Google subject that is then purged. Disclose it in the privacy policy |
 | D4 | Cap manual retries? | 3 per receipt, and each uses a daily slot |
 | D5 | How is an abusive account or former tester removed? | `BLOCKED_EMAILS` secret, checked at sign-in, on every request and before background work. It survives account deletion |
+| D6 | Can the owner be blocked? | Yes: `BLOCKED_EMAILS` wins over `OWNER_EMAIL`, so a compromised owner account can be shut out |
+| D7 | Does changing the Google address lift a block? | No: sign-in checks both the stored and the new address |
+| D8 | Revoke Google's grant on `drive_scope_missing` or `no_refresh_token`? | No: the person is likely to try again, and nothing from the grant is stored |
+| D9 | Tell a new person the beta is full before Google's consent screen? | No: the check stays after Google, with no public notice or endpoint. The refused grant is revoked, best effort |
+| D10 | Must a blocked user always see the reason mid-session? | No: if requests race, the page may show no reason until the next sign-in. Access is cut off either way |
 
 ## Design
 
@@ -41,7 +46,7 @@ All new config is optional in Pulumi, so a missing value restricts the app inste
 
 Owner matching is case-insensitive against the Google-verified email stored at the last sign-in. It is decided on the server, never from request input.
 
-**User cap.** The callback updates an existing `google_sub`. Otherwise it runs one `INSERT … SELECT … WHERE (SELECT count(*) FROM users) < MAX_USERS … ON CONFLICT`, so two sign-ins cannot both take place 50. No row returned means `signup_full`, with nothing stored and no Drive folder created. By then the user has granted Drive access at Google, so every refusal of a new sign-in also revokes that grant, best effort. (Tested against this schema in SQLite.)
+**User cap.** The callback updates an existing `google_sub`. Otherwise it runs one `INSERT … SELECT … WHERE (SELECT count(*) FROM users) < MAX_USERS … ON CONFLICT`, so two sign-ins cannot both take place 50. No row returned means `signup_full`, with nothing stored and no Drive folder created. By then the user has granted Drive access at Google, so a new sign-in refused with `signup_full` or `account_blocked` also revokes that grant, best effort (D8 covers the other failures). (Tested against this schema in SQLite.)
 
 **Daily allowance.** A new `usage_events` table: `id`, `user_id` (cascade), `receipt_id` (set null), `kind` (`upload` or `retry`), `day` (`YYYY-MM-DD`, Singapore), `created_at`. A column on `receipts` is not enough: one receipt can use slots on several days.
 
