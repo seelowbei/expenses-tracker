@@ -1,6 +1,6 @@
 # Public beta release plan (5 users)
 
-Status: B0–B4.4 built. B4.6–B4.11, from the Dec 1, 2026 review, the optional B4.5 and B5 to do. Planned Nov 30, 2026. D1–D31 decided. Task status is in the overview.
+Status: B0–B4 built, except that B4.5 (you) is to do and B4.8 and B4.9 wait for a rehearsal on staging. B5 to do. Planned Nov 30, 2026. D1–D37 decided. Task status is in the overview.
 
 ## Rules
 
@@ -10,7 +10,7 @@ Status: B0–B4.4 built. B4.6–B4.11, from the Dec 1, 2026 review, the optional
 | Daily allowance | 5 slots per user per Singapore day. An accepted upload (file saved to Drive, receipt `queued`) and each manual retry use one slot |
 | Reset | 00:00 Singapore time (UTC+8, no DST), stated in the UI. The AI quota resets separately, at 08:00 SGT |
 | Failed upload | Uses no slot |
-| Failed processing | A manual retry uses one slot, at most 3 per receipt, and waits for the next day when none are left. Replaces the original "retry is free" rule. Re-uploading after `drive_file_missing` counts as a retry. Automatic queue retries and quota parking use nothing |
+| Failed processing | A manual retry uses one slot, at most 3 per receipt (then see D32), and waits for the next day when none are left. Replaces the original "retry is free" rule. Re-uploading after `drive_file_missing` counts as a retry. Automatic queue retries and quota parking use nothing |
 | Duplicate upload | `409 duplicate_receipt`, uses no slot |
 | Deleted entry | Restores no slot: `usage_events` rows are what get counted, and they stay |
 | Owner | The account matching `OWNER_EMAIL` has no daily limit. The 3-retry cap and Workers AI's daily quota still apply |
@@ -24,7 +24,7 @@ Status: B0–B4.4 built. B4.6–B4.11, from the Dec 1, 2026 review, the optional
 | D2 | Does deleting an account free one of the 5 places? | Yes: the cap counts current accounts |
 | D3 | Delete then re-register would reset the 5 uploads. How to stop it? | Block re-registration until the next Singapore midnight, using a keyed hash of the Google subject that is then purged. Disclose it in the privacy policy |
 | D4 | Cap manual retries? | 3 per receipt, and each uses a daily slot |
-| D5 | How is an abusive account or former tester removed? | `BLOCKED_EMAILS` secret, checked at sign-in, on every request and before background work. It survives account deletion |
+| D5 | How is an abusive account or former tester removed? | `BLOCKED_EMAILS` secret, checked at sign-in, on every request and before background work. The address stays listed after the account is deleted (D36) |
 | D6 | Can the owner be blocked? | Yes: `BLOCKED_EMAILS` wins over `OWNER_EMAIL`, so a compromised owner account can be shut out |
 | D7 | Does changing the Google address lift a block? | No: sign-in checks both the stored and the new address |
 | D8 | Revoke Google's grant on `drive_scope_missing` or `no_refresh_token`? | No: the person is likely to try again, and nothing from the grant is stored |
@@ -32,7 +32,7 @@ Status: B0–B4.4 built. B4.6–B4.11, from the Dec 1, 2026 review, the optional
 | D10 | Must a blocked user always see the reason mid-session? | No: if requests race, the page may show no reason until the next sign-in. Access is cut off either way |
 | D11 | An upload takes over 2 minutes and the same file is sent again. Which wins? | The newer. The older gets `409 duplicate_receipt` and uses no slot; if its file reached Drive, it stays there with no receipt linked to it |
 | D12 | Which day does an upload that crosses midnight use? | The day it is accepted, not the day it started |
-| D13 | Which refusal is shown when both limits are reached? | `retry_limit_reached`: waiting does not lift it |
+| D13 | Which refusal is shown when both limits are reached? | `retry_limit_reached`: waiting does not lift it for Retry (but see D32) |
 | D14 | What does the upload card show the owner, and at a limit of 0? | The owner sees no slots line. At 0: "Uploads and retries are turned off for now." |
 | D15 | What if refreshing `/api/me` fails? | The page stays open with the last known slots, so a batch is not cut off. The server still enforces the limits |
 | D16 | Uploads the old Worker accepts after migration `0004` runs? | Accepted as is: they use no slot, and a later `drive_file_missing` re-upload counts as a first upload. No second backfill |
@@ -51,6 +51,12 @@ Status: B0–B4.4 built. B4.6–B4.11, from the Dec 1, 2026 review, the optional
 | D29 | Clicking Sign in during Error 1027? | Accepted: Cloudflare's own page shows |
 | D30 | A 429 that names no Cloudflare code? | Shown as busy. A WAF rule (B4.5) could cause one |
 | D31 | How many users in the production beta? | 5, existing accounts included (was 50). The cap comes from config, so a later increase needs no code change, but needs the capacity estimate and B5.6 checks redone first |
+| D32 | What can someone do after a receipt's 3 retries? | Upload the same file again from the next Singapore day: it counts as an upload, uses a slot and starts a new set of 3 retries. Or enter it by hand, with no slot and no AI call, which works at any time for a failed receipt with its file in Drive, scanned PDFs included. Drive is write-once, so the new upload is a second file there |
+| D33 | How many categories of their own can a user have? | 10. Anyone who already has more keeps them |
+| D34 | How does the operator delete an account for someone who cannot sign in? | By hand in D1, with a written procedure. No admin endpoint. Google access is not revoked: the person is told to remove it |
+| D35 | Is the rate-limiting rule (B4.5) required? | Yes, before B5.5 |
+| D36 | A block matches addresses only. Is that enough? | Yes: someone who deletes their account and changes address is not matched, but could as well use another Google account. The cap, the slots and `maxUsers=0` limit both |
+| D37 | Should a Google refresh error other than `invalid_grant` disconnect the user? | No: such errors also come from our own client settings, and would sign everyone out. The person can sign out and in again |
 
 ## Design
 
@@ -127,19 +133,19 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.2 | Beta notice on the sign-in page | – | Done |
 | B4.3 | AI quota guard | – | Done |
 | B4.4 | "Service busy" banner | – | Done |
-| B4.5 (you, optional) | Cloudflare rate-limiting rule | – | To do |
-| B4.6 (you decide) | A way out for receipts that stay failed | – | To do |
-| B4.7 | Cap on custom categories per user | – | To do |
-| B4.8 | Operator account-deletion procedure | – | To do |
-| B4.9 | Re-apply deletions after a D1 restore | B4.8 | To do |
-| B4.10 | Triage the review's smaller gaps | – | To do |
-| B4.11 | Correct conflicting and outdated text | B4.10 | To do |
+| B4.5 (you) | Cloudflare rate-limiting rule | – | To do |
+| B4.6 | A way out for receipts that stay failed | – | Done |
+| B4.7 | Cap on custom categories per user | – | Done |
+| B4.8 | Operator account-deletion procedure | – | Written; rehearse (you) |
+| B4.9 | Re-apply deletions after a D1 restore | B4.8 | Written; rehearse (you) |
+| B4.10 | Triage the review's smaller gaps | – | Done |
+| B4.11 | Correct conflicting and outdated text | B4.10 | Done |
 | B5.7 (you choose) | Private contact on the public pages | B4.1 | To do |
-| B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except B4.5, B5.7 | To do |
+| B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except B4.5 and the B4.8–B4.9 rehearsals, B5.7 | To do |
 | B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
 | B5.3 (you) | Confirm production config | B5.2 | To do |
-| B5.4 (you) | Publish `v0.3.0` and check it | B4.9, B5.3 | To do |
-| B5.5 (you) | Publish the production consent screen | B0.4, B4.8, B5.4, B5.7, B4.5 decided | To do |
+| B5.4 (you) | Publish `v0.3.0` and check it | B4.8, B4.9, B5.3 | To do |
+| B5.5 (you) | Publish the production consent screen | B0.4, B4.5, B5.4, B5.7 | To do |
 | B5.8 (you) | Check with someone outside the test list, for a few days | B5.5 | To do |
 | B5.6 (you) | Watch daily for a week | B5.8 | To do |
 
@@ -188,59 +194,41 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [x] **B4.2** Sign-in page: beta notice, limited places and daily uploads without numbers (D27), Singapore reset, AI results need checking.
 - [x] **B4.3** Neuron guard: park non-owner receipts near 9,500/day. Deleting an account removes its `ai_usage`, so this sum can read low; the existing quota error stays the backstop.
 - [x] **B4.4** "Service busy" banner for Error 1027.
-- [ ] **B4.5** *(you, optional)* One free-plan WAF rate-limiting rule on `/api/*` and `/auth/*`. Free counts by IP over 10 s only, so set it loosely. The spec's "no rate limiting" was accepted for two users and says to revisit.
+- [ ] **B4.5** *(you)* One free-plan WAF rate-limiting rule on `/api/*` and `/auth/*`. Free counts by IP over 10 s only, so set it loosely. The spec's "no rate limiting" was accepted for two users and says to revisit.
 
-Found by the code review of Dec 1, 2026. The options are suggestions: nothing in B4.6–B4.11 is decided yet.
+Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
 
-- [ ] **B4.6** *(you decide)* Receipts that stay failed. After 3 retries, Retry answers `retry_limit_reached`, uploading the file again answers `duplicate_receipt`, and review accepts only `invalid_output`, so an AI outage can make a receipt unusable for good. This conflicts with the "recoverable `failed` state" rule in `AGENTS.md`. Options: let the user enter a failed receipt by hand, or record the exception in the spec and `AGENTS.md`.
-  *Done when:* it is decided, and built or recorded.
-- [ ] **B4.7** Cap custom categories per user. Creation is unlimited and every slug goes into the prompt: 300 long names took it from 2,778 to 17,668 characters, so one user can use up the shared AI quota. The number is to be decided.
-  *Done when:* the cap is a condition inside the insert, with tests for the last place, parallel requests and isolation between users, and the UI explains the refusal.
-- [ ] **B4.8** Operator account deletion. A blocked person is told to ask, but there is no way to do it: SQL can delete the rows, but cannot revoke the Google grant or record the D3 hash. It also frees places held by blocked or inactive accounts.
-  *Done when:* a written procedure covers verifying the request, deletion, the Google grant and the D3 hash, and has been rehearsed on staging.
-- [ ] **B4.9** Restoring D1 (B5.4's fallback) brings back accounts deleted after the restore point, and loses newer `deleted_accounts` and `usage_events` rows.
-  *Done when:* the restore procedure says how later deletions are found and re-applied before the app opens again.
-- [ ] **B4.10** Triage. For each: fix, accept or defer, with the reason written here.
-  - [ ] Capacity: the estimate leaves out automatic redeliveries, up to 4 deliveries per run with up to 2 model calls each. Failed calls record no neurons, so the guard can read low.
-  - [ ] Logs: Cloudflare's invocation logs include request URLs, so the OAuth callback's `code` is logged. The privacy page says so, but `AGENTS.md` allows only ids, statuses and error codes. Option: `invocation_logs: false`. Check the Workers Logs pricing that applies from Dec 1, 2026.
-  - [ ] A Google refresh error other than `invalid_grant` does not disconnect the user or ask them to reconnect. What Google returns for an old token with a new client was to be checked in B0.4.
-  - [ ] A full Drive (403) shows "Upload failed; try again".
-  - [ ] The spec promises 10 MB files; the limit is 5 MB until the resumable upload, which no beta task covers.
-  - [ ] Expired session rows stay until the cookie is used again or the account is deleted.
-  - [ ] A block matches addresses only: someone who deletes their account and then changes address is not matched (D5, D7).
-  - [ ] Make B4.5 required? The 100,000 daily requests are shared and `/auth/*` is public.
-  - [ ] Queue consumer CPU on the Free plan: Cloudflare's Workers and Queues pages disagree.
-  - [ ] `pnpm --filter worker types` takes variable names from the local secrets file; it should pass the sample template with `--env-file`, as the generated file's header does.
-  - [ ] Anything merged between the B5.2 staging check and the release tag ships unchecked. Option: B5.4 compares the tag with the commit B5.2 checked, and repeats the affected checks. The same applies to later releases.
-  - [ ] B5.7: GitHub private vulnerability reporting is already on (`SECURITY.md`), but covers security reports, not deletion requests. Keep the two apart on the public pages.
-
-- [ ] **B4.11** Correct conflicting and outdated text.
-  - [ ] `AGENTS.md`, "Spec revisions not yet in code": reads as if none of the beta is built; B1–B4.4 are. Its "Status" does not mention them either.
-  - [ ] D5 says a block "survives account deletion", but it matches addresses only: reword it and D7 to match what B4.10 decides.
-  - [ ] Spec, "Usage accounting": gives Llama 3.2's neuron rates only. Gemma 4: 9,091 neurons per million input tokens, 27,273 output.
-  - [ ] Spec, limits table: about 37 neurons and 130–270 receipts a day, measured on Llama. README, "Free-plan limits": about 100–200.
-  - [ ] Spec, "Overview" and "Security": 10 MB uploads, against the 5 MB limit in force (B4.10). The API table lists `resumable` and `complete`, which do not exist yet.
-  - [ ] CPU limit error: the spec's risk table and the README say 1101; B5.6 says 1102.
-  - [ ] Node version: README says 22+, the spec's workflow sketch 22, CI and deploy use 26.
-  - [ ] README: the layout is still "planned", and the status does not mention the beta work.
-  - [ ] Code comments: `api/ledger-export.ts` assumes two users; `agent/usage.ts` lists Gemma under eval-only models.
+- [x] **B4.6** Receipts that stay failed (D32).
+- [x] **B4.7** At most 10 custom categories per user, as a condition inside the insert (D33).
+- [ ] **B4.8** Operator account deletion (D34): [procedure](../infrastructure/README.md#deleting-an-account-by-hand). *(you)* Rehearse it in B5.2.
+- [ ] **B4.9** Deletions after a D1 restore: [procedure](../infrastructure/README.md#restoring-d1). *(you)* Rehearse it in B5.2.
+- [x] **B4.10** Triage.
+  - Fixed: a full Drive is reported as such (`drive_full`), and rate limits that Drive sends as 403 count as `drive_unavailable`; the daily cron removes ended sessions; invocation logs are off (checked in B5.2); `pnpm --filter worker types` uses the sample template; B5.2 and B5.4 compare commits; B5.7 keeps security reports apart.
+  - Decided: D35, D36, D37.
+  - Accepted: at most 25 runs × 4 deliveries × 2 calls = 200 model calls, about 2,800 neurons a day, besides the owner's. Failed calls record no neurons, so the guard can read low; the quota error stays the backstop.
+  - Deferred past the beta: the resumable upload. The limit is 5 MB.
+  - Queue consumer CPU: Cloudflare's pages disagree, so 10 ms is assumed and measured in B5.2.
+- [x] **B4.11** Conflicting and outdated text corrected in `AGENTS.md`, the spec, the README, this plan and code comments.
 
 ### B5 — Release (last, in this order)
 
-- [ ] **B5.7** *(you choose)* Choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
+- [ ] **B5.7** *(you choose)* Choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. GitHub's private vulnerability reporting (`SECURITY.md`) is for security reports only: keep the two apart. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
 - [ ] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B4. Merge any update to the deploy workflow's actions before B5.2 or after B5.6, not in between: CI does not run a real deploy with them.
-- [ ] **B5.2** Staging check. Plan two days: signing up again is blocked until midnight SGT. Each settings change needs a staging deploy. Use a throwaway tester for deletion, which also ends that tester's local Drive access.
+- [ ] **B5.2** Staging check. Note the commit checked. Plan two days: signing up again is blocked until midnight SGT. Each settings change needs a staging deploy. Use a throwaway tester for deletion, which also ends that tester's local Drive access.
   - Settings: cap (`maxUsers` at the current user count), daily limit, owner unlimited, blocking and unblocking.
   - Days: slots reset at midnight SGT; deletion, refused the same day, then signing up again.
   - Retry cap: upload a damaged PDF (a text file that starts with `%PDF-`, saved as `.pdf`), which should fail with `pdf_conversion_failed`. Then use Retry three times: four slots used, and a fourth Retry is refused. If it fails with `unsupported_scanned_pdf` instead, it cannot be retried: try another damaged file.
   - Drive disconnected, then reconnected. `/privacy`, `/terms`, `/Privacy` and the sign-in page.
   - CPU time of sign-in, uploads, retries, deletion, ledger reads, review, a large CSV export, the queue consumer and the cron in the Cloudflare dashboard, against 10 ms.
+  - Retry cap, next day: upload the same damaged file again (accepted, one slot). Enter a failed receipt by hand. An 11th category of one's own is refused.
+  - Logs: no request address or OAuth `code` in Workers Logs, the metadata of the app's own messages included. If there is, stop before B5.5. Check the Workers Logs pricing that applies from Dec 1, 2026.
+  - Rehearse [deleting an account by hand and restoring D1](../infrastructure/README.md#deleting-an-account-by-hand) (B4.8, B4.9).
   - Rehearse the [kill switch](../infrastructure/README.md#kill-switch-public-beta), including the by-hand way, and restore the settings.
   - Covered by automated tests only: the neuron guard, Error 1027, and re-uploading after `drive_file_missing` (the file would have to be deleted in the seconds before processing).
 - [ ] **B5.3** *(you)* Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` (the final values, D31) are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
-- [ ] **B5.4** *(you)* Note the time (the point to restore D1 to), then with B4.9 done, publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
+- [ ] **B5.4** *(you)* Note the time (the point to restore D1 to), check that nothing but documents changed since the commit checked in B5.2 (otherwise repeat the checks it affects), then with B4.8 and B4.9 done, publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
   *Done when:* migrations `0004` and `0005` are applied, existing ledgers and receipts still open, the owner has no daily limit, the second user has 5 slots, and the user count is known and below 5.
-- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4, B4.8 and B5.7 are done, the release is live and B4.5 is done or skipped. Never publish the staging one.
+- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4, B4.5 and B5.7 are done and the release is live. Never publish the staging one.
   - First confirm that the console lists `drive.file` as non-sensitive. If not, stop.
   - Brand verification is optional; without it Google shows the domain, not the name and logo. It needs a verified domain, a home page that is not only a login page, and a privacy policy on the same domain. It typically takes 2–3 business days, and the result lapses if not published within 7 days.
   - Existing users then sign out and in again: tokens issued in Testing may still expire after 7 days.

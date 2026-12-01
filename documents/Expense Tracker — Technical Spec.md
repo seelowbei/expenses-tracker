@@ -4,7 +4,7 @@ Nov 9, 2026
 
 **Revisions**
 
-- Dec 1, 2026 (public beta): the production user cap is 5, not 50 (plan, D31).
+- Dec 1, 2026 (public beta): the production user cap is 5, not 50; after its retries a failed receipt can be uploaded again the next day, and any failed receipt with its file in Drive can be entered by hand; 10 custom categories per user; a full Drive is reported; ended sessions are purged; invocation logs are off (plan, D31–D37).
 - Nov 30, 2026 (public beta, planned; each part is in code once its task in `documents/Beta release plan.md` is done): production opens to the public, capped at 50 users (5 since Dec 1, 2026); 5 upload or retry slots per user per Singapore day, unlimited for the owner; 3 manual retries per receipt; account deletion; a block list; separate Google Cloud projects for staging and production. See "Public beta".
 - Nov 11, 2026 (M3): the consumer itself sets `failed` on the last delivery (no DLQ consumer; the DLQ only catches crashed Workers, and the daily cron fails receipts left in `processing` for over an hour); post-validation reasons are stored in `receipts.review_reasons`; `POST /api/receipts/:id/retry` ships in M3; a failed queue send at upload parks the receipt for the cron; the cron also re-sends receipts queued longer than the queue's 24 h retention; a receipt whose Drive file was deleted can be uploaded again.
 - Nov 10, 2026 (M2): OAuth uses `oauth4webapi` instead of `arctic`, which npm marks as no longer supported; logout deletes all of the user's sessions; the resumable upload for files over 5 MB is deferred to M5 (until then `413 file_too_large`); the app never deletes, trashes or overwrites Drive files, so deleting a ledger entry keeps its file (was: optional `files.delete`).
@@ -17,7 +17,7 @@ A web app where users sign in with Google, upload a receipt (image or PDF), and 
 **In scope (v1)**
 
 - Google sign-in (OpenID Connect) with `drive.file` consent
-- Upload JPG, PNG, HEIC (converted in the browser) or PDF receipts, up to 10 MB
+- Upload JPG, PNG, HEIC (converted in the browser) or PDF receipts, up to 5 MB (10 MB with the resumable upload, deferred past the beta)
 - Extraction of merchant, date, time (when printed), total, tax, currency and line items, plus a category
 - Ledger view grouped by category and month, with manual edit and re-categorise
 - Workers AI usage (tokens and estimated neurons) recorded per model call, for cost tracking and the upgrade trigger
@@ -297,7 +297,7 @@ const Extraction = z.object({
 **Usage accounting**
 
 - Each call's `usage.prompt_tokens` / `usage.completion_tokens` (returned by the vision model) go to `ai_usage`.
-- `neurons_est` = tokens × the model's per-token rate, kept as a constant per model in `src/agent/` and derived from Cloudflare's published prices at $0.011 per 1,000 neurons. For `@cf/meta/llama-3.2-11b-vision-instruct`: $0.0485/M input → ~0.00441 neurons/token, $0.676/M output → ~0.0615 neurons/token.
+- `neurons_est` = tokens × the model's per-token rate, kept as a constant per model in `src/agent/` and derived from Cloudflare's published prices at $0.011 per 1,000 neurons. For `@cf/google/gemma-4-26b-a4b-it`: $0.10/M input → ~0.00909 neurons/token, $0.30/M output → ~0.0273 neurons/token. For `@cf/meta/llama-3.2-11b-vision-instruct` (eval only): $0.0485/M input → ~0.00441 neurons/token, $0.676/M output → ~0.0615 neurons/token.
 - `toMarkdown()` rows record the converter's estimated `tokens` with `neurons_est = 0` (free for PDFs per the docs; confirm against the dashboard in M1).
 
 **Evaluation before launch**
@@ -324,11 +324,11 @@ All `/api/*` routes need a valid session cookie and are scoped to the session's 
 | GET | `/api/me` | Profile, Drive status, default currency; `uploads` slots (beta) | 200 |
 | DELETE | `/api/me` | Delete the account (beta) | 200 `{ googleRevoked }` |
 | POST | `/api/receipts` | Multipart upload (≤ 5 MB) | 202 receipt / 409 duplicate / 409 `retry_limit_reached` (beta) / 429 `daily_limit_reached` (beta) |
-| POST | `/api/receipts/resumable` | Start Drive resumable upload (> 5 MB) | 200 `{ receiptId, uploadUrl }` |
-| POST | `/api/receipts/:id/complete` | Confirm resumable upload, enqueue | 202 |
+| POST | `/api/receipts/resumable` (deferred) | Start Drive resumable upload (> 5 MB) | 200 `{ receiptId, uploadUrl }` |
+| POST | `/api/receipts/:id/complete` (deferred) | Confirm resumable upload, enqueue | 202 |
 | GET | `/api/receipts?status=&cursor=&limit=` | Paginated receipt metadata (polling and review inbox) | 200 |
 | GET | `/api/receipts/:id` | Owned receipt, entry ID and safe partial review draft | 200 |
-| POST | `/api/receipts/:id/review` | Create a missing entry and complete invalid-output review | 201 / 409 |
+| POST | `/api/receipts/:id/review` | Create a missing entry: invalid-output review, or a failed receipt entered by hand | 201 / 409 |
 | POST | `/api/receipts/:id/retry` | Re-enqueue a failed receipt that still has its Drive file | 202 / 409 `not_retryable` / 409 `reupload_required` / 409 `retry_limit_reached` (beta) / 429 `daily_limit_reached` (beta) |
 | GET | `/api/ledger?from=&to=&category=` | Entries + totals by category/month | 200 |
 | GET | `/api/ledger/export?from=&to=&category=` | CSV download of every entry in the filtered range | 200 `text/csv` / 422 `export_too_large` |
@@ -363,13 +363,13 @@ Addresses are trimmed and lowercased for ASCII letters only, both when stored an
 
 A new sign-in refused with `signup_full`, `account_blocked` or `account_recently_deleted` revokes the Google grant it just received, best effort and with a short timeout; other sign-in failures do not. The token goes in the POST body and is never logged. An account that already has a row is never revoked this way, because revoking ends the user's grant for the whole Google Cloud project.
 
-**Daily allowance.** Each accepted upload (file in Drive, receipt `queued`) and each manual retry uses one slot. Slots reset at 00:00 Singapore time (UTC+8). Failed uploads, duplicates, queue redeliveries and quota parking use none. Deleting an entry restores none. A receipt can be retried manually 3 times, including re-uploads after `drive_file_missing`. The owner has no daily limit, but the 3-retry cap applies.
+**Daily allowance.** Each accepted upload (file in Drive, receipt `queued`) and each manual retry uses one slot. Slots reset at 00:00 Singapore time (UTC+8). Failed uploads, duplicates, queue redeliveries and quota parking use none. Deleting an entry restores none. A receipt can be retried manually 3 times, including re-uploads after `drive_file_missing`. Once they are used, the same file can be uploaded again from the Singapore day after the last retry (not a scanned PDF): that is an upload, uses a slot and starts a new set of 3. Retries are counted from the receipt's last `upload` event. The receipt keeps its old file until the new one is in Drive, and Drive keeps both. The owner has no daily limit, but the 3-retry cap applies.
 
 Usage is recorded in `usage_events`: `id`, `user_id` (cascade), `receipt_id` (set null), `kind` (`upload` | `retry`), `day` (`YYYY-MM-DD`, Singapore), `created_at`. Slots used are today's events plus in-flight uploads. Both limits are conditions inside the writes, and an event is written in the same batch as the status change it belongs to. An upload belongs to the day it is accepted. If an upload takes over 2 minutes and the same file is sent again, the newer request takes the receipt over: the older one gets `409 duplicate_receipt`, changes nothing and uses no slot. `429 daily_limit_reached` carries `resetsAt`. `GET /api/me` returns `uploads: { limit, used, resetsAt }`, with `limit: null` for the owner.
 
 **Account deletion.** `DELETE /api/me` takes the strict body `{ "confirm": "DELETE" }`, with the usual session and Origin checks. One batch records the account in `deleted_accounts` and deletes the user; foreign keys cascade to everything else. The Worker then clears the cookie and cached access token and revokes the Google grant. A failed revoke does not undo the deletion and returns `googleRevoked: false`. Drive files stay with the user. An upload or manual retry that finds its account gone returns `401 account_deleted` and sends no message; a consumer in the same position acks, checking once more just before the AI call. If the account goes while the message is being sent, the consumer drops it.
 
-`deleted_accounts` holds `sub_hash` (an HMAC of the Google subject, keyed from `SESSION_SECRET` for this purpose only) and `expires_at` (the next Singapore midnight). Until then, signing up again is refused with `account_recently_deleted`, so deleting an account cannot reset the allowance. The check is a condition inside the insert that creates an account, so a sign-in already in progress when the account is deleted cannot recreate it, and a session is only stored while its user exists. The daily cron purges expired rows.
+`deleted_accounts` holds `sub_hash` (an HMAC of the Google subject, keyed from `SESSION_SECRET` for this purpose only) and `expires_at` (the next Singapore midnight). Until then, signing up again is refused with `account_recently_deleted`, so deleting an account cannot reset the allowance. The check is a condition inside the insert that creates an account, so a sign-in already in progress when the account is deleted cannot recreate it, and a session is only stored while its user exists. The daily cron purges expired rows, and ended sessions.
 
 Deletion starts from the account menu. The dialog lists what goes and what stays, links to the Drive folder, exports any date range as CSV (one request per range, so it never claims to have exported everything) and requires typing DELETE. It first checks that the signed-in account is still the one it was opened for, since another tab may have switched accounts. A lost or failed response is checked against `/api/me` and never reported as a success.
 
@@ -399,7 +399,7 @@ Deletion starts from the editor header's **More actions** menu, never the save/c
 
 `POST /api/categories` accepts a strict JSON object with a single `name` field (1–60 UTF-16 code units after trimming, with no control characters). It uses the existing 32 KiB streamed-body limit, session and Origin checks, and standard body errors. Success returns `201 { category: { id, slug, name } }`. The server generates the ID and assigns ownership from the session.
 
-The slug uses lowercase ASCII letters and digits with hyphen separators after Unicode decomposition and removal of combining marks. If that yields no slug, use `custom-` followed by the SHA-256 hex digest of the lowercased NFKC name. A matching slug or ASCII case-insensitive display name among visible categories returns `409 category_exists`. Check for conflicts in the insert statement so concurrent requests cannot create duplicates. Existing categories retain their stored names, slugs and resolution precedence.
+The slug uses lowercase ASCII letters and digits with hyphen separators after Unicode decomposition and removal of combining marks. If that yields no slug, use `custom-` followed by the SHA-256 hex digest of the lowercased NFKC name. A matching slug or ASCII case-insensitive display name among visible categories returns `409 category_exists`. A user has at most 10 categories of their own: another is refused with `409 category_limit_reached`, a condition inside the same insert. Check for conflicts in the insert statement so concurrent requests cannot create duplicates. Existing categories retain their stored names, slugs and resolution precedence.
 
 The shared editor creates and selects the category without discarding expense edits. The expense assignment persists when the user saves the review. The category is private to its owner and becomes available to later extractions through the existing category lookup. Rename and deletion are outside this milestone.
 
@@ -407,9 +407,9 @@ The shared editor creates and selects the category without discarding expense ed
 
 Receipt listing adds `cursor`/`limit` and returns `{ receipts, nextCursor }`, preserving existing camelCase receipt fields and status-filter behavior. Default 50, maximum 100, strict positive integer limit. Sort by `created_at DESC, id DESC`, independently of transaction dates. Cursors carry upload timestamp, ID and normalized status filters; reject malformed/oversized/mismatched cursors with `400 invalid_filters`. Invalid statuses retain `400 invalid_status`. Select metadata only. The pending inbox uses `status=needs_review` and is independent of ledger filters; refresh discovers new receipts and saving resets pagination.
 
-`GET /api/receipts/:id` returns `{ receipt, entryId, draft }`, scoped to the session user including the associated entry. `draft` is null except for `needs_review` / `invalid_output` receipts without an entry. For those receipts, return only independently validated partial human fields using ledger field names; raw extraction stays private. Malformed, non-object or over-64-KiB stored extraction yields an empty draft. Missing/invalid required values stay blank, with no default date, zero total, currency or category. Resolve category slugs against visible categories with existing custom-category precedence. Preserve optional nulls; monetary values require a supported extracted currency and exact safe minor-unit conversion without rounding. Omit unsafe/over-precision amounts and omit malformed line-item collections as a whole. Malformed stored review reasons yield absent warnings without changing stored evidence.
+`GET /api/receipts/:id` returns `{ receipt, entryId, draft }`, scoped to the session user including the associated entry. `draft` is null except for `needs_review` / `invalid_output` receipts without an entry. For those receipts, return only independently validated partial human fields using ledger field names; raw extraction stays private. Malformed, non-object or over-64-KiB stored extraction yields an empty draft. Missing/invalid required values stay blank, with no default date, zero total, currency or category. A failed receipt with its file in Drive and no entry also gets a draft, holding only the user's default currency. Resolve category slugs against visible categories with existing custom-category precedence. Preserve optional nulls; monetary values require a supported extracted currency and exact safe minor-unit conversion without rounding. Omit unsafe/over-precision amounts and omit malformed line-item collections as a whole. Malformed stored review reasons yield absent warnings without changing stored evidence.
 
-`POST /api/receipts/:id/review` accepts the complete strict human `LedgerFields` object with the same field limits as M4.2 and a 32 KiB streamed-body limit. Creation requires an owned receipt still in `needs_review` with `invalid_output` and no entry. Validate category ownership at write time. Conditional insertion and receipt completion share one atomic D1 batch, with completion gated on this insert. Retain the receipt uniqueness constraint. Success returns `201 { entry }` using the ledger detail DTO, with server-generated ID/timestamps, `source='ai_edited'`, non-null `reviewed_at` and null confidence. Clear receipt error/retry time and set `done`; preserve extraction/reasons/usage and Drive metadata. No new migration is required.
+`POST /api/receipts/:id/review` accepts the complete strict human `LedgerFields` object with the same field limits as M4.2 and a 32 KiB streamed-body limit. Creation requires an owned receipt still in `needs_review` with `invalid_output` and no entry, or in `failed` with its file in Drive and no entry. Validate category ownership at write time. Conditional insertion and receipt completion share one atomic D1 batch, with completion gated on this insert. Retain the receipt uniqueness constraint. Success returns `201 { entry }` using the ledger detail DTO, with server-generated ID/timestamps, `source='ai_edited'` (`'manual'` for a failed receipt, so it does not count towards accuracy), non-null `reviewed_at` and null confidence. Clear receipt error/retry time, set `done` and advance `attempts`, so that a delivery still running cannot overwrite it; preserve extraction/reasons/usage and Drive metadata. No new migration is required.
 
 Unknown or foreign receipts/categories return `404 not_found`. An owned existing entry returns `409 review_already_saved` with `entryId`; never overwrite it. Other ineligible states return `409 not_reviewable`, including completed receipts whose entries are absent. Body errors use existing `invalid_json`, `invalid_body` (field paths only) and `body_too_large`. Writes require Origin and session checks. List/detail/save routes call neither Drive nor AI; the existing optional preview alone reads Drive.
 
@@ -458,14 +458,14 @@ The two highest-value secrets are the users' Google refresh tokens. They are enc
 - **Sessions:** opaque random token in an `HttpOnly; Secure; SameSite=Lax` `__Host-` cookie (as is the OAuth state cookie, so no sibling subdomain can set or shadow them), stored only as its SHA-256 hash. Logout and `invalid_grant` delete all of the user's sessions.
 - **Revocation:** Google returning `invalid_grant` or `401` sets `drive_status='disconnected'` and the UI asks the user to reconnect. Ledger data stays.
 - **Isolation:** every query filters by `user_id` taken from the session, never from request input.
-- **Uploads:** a MIME allow-list (`image/jpeg`, `image/png`, `application/pdf`) with magic-byte checks, a 10 MB limit, and file names generated by the server.
+- **Uploads:** a MIME allow-list (`image/jpeg`, `image/png`, `application/pdf`) with magic-byte checks, a 5 MB upload limit (the consumer reads at most 10 MB back from Drive), and file names generated by the server.
 - **Prompt injection:** receipt text is treated as data. The model has no tools, its output goes only through Zod, and it can only choose from the user's existing categories.
-- **Logging:** log receipt ids, statuses and error codes only. Never log OCR text, amounts or tokens.
+- **Logging:** log receipt ids, statuses and error codes only. Never log OCR text, amounts or tokens. Cloudflare's invocation logs are off: they hold request URLs, and the OAuth callback's URL holds a code.
 - **AI usage rows:** `ai_usage` stores counts, model names, outcomes and error codes only, never prompts, replies or receipt content. It is scoped by `user_id` like everything else, and removed with the account.
 - **Account deletion (beta):** `DELETE /api/me` removes D1 rows and revokes the Google token; Drive files stay with the user. See "Public beta". D1 Time Travel can still restore deleted rows for up to 7 days on the Free plan, which the privacy policy must say.
 - **Dev routes:** `/api/dev/*` (the M1 eval) has no session check, so it answers only when `DEV_ROUTES=true` (local wrangler vars, never Pulumi) and `APP_ORIGIN` is a loopback origin.
 - **ID token signature:** not verified. The ID token comes straight from Google's token endpoint over TLS in the code exchange, which OIDC Core 3.1.3.7 allows; `iss`, `aud`, `exp` and `iat` are still checked. Accepted.
-- **Rate limiting:** none on `/auth/*` or the API beyond the daily allowance. Every `/api/*` route except `/api/health` and the local-only dev routes needs a session, and `/auth/google` only sets a short-lived state cookie. A rate-limit binding is outside the products this design allows (Workers, D1, Queues, Workers AI, static assets); Cloudflare's DDoS protection still applies. For the public beta, one free-plan WAF rate-limiting rule on the zone is optional (plan, B4.5).
+- **Rate limiting:** none on `/auth/*` or the API beyond the daily allowance. Every `/api/*` route except `/api/health` and the local-only dev routes needs a session, and `/auth/google` only sets a short-lived state cookie. A rate-limit binding is outside the products this design allows (Workers, D1, Queues, Workers AI, static assets); Cloudflare's DDoS protection still applies. For the public beta, one free-plan WAF rate-limiting rule on the zone is required before the consent screen is published (plan, B4.5).
 - **Who can sign in:** the app has no email allow-list.
   - **Staging and local:** their Google project stays in Testing, so Google lets only the owner and listed testers authorize. That list is the only gate: never publish this consent screen. Removing a tester does not end their sessions, so also add them to `BLOCKED_EMAILS`. Refresh tokens expire after 7 days, so testers reconnect weekly.
   - **Production:** its project is published as In production, and any Google account can sign up until `MAX_USERS` is reached. Until the release with the cap and block list is live **and** staging has moved to its own project, it must stay in Testing: the code before that has no sign-up limit of its own.
@@ -478,7 +478,7 @@ Expected cost is $0/month. Workers AI's 10,000 neurons/day is the cap that will 
 | --- | --- | --- | --- |
 | Workers requests | 100,000/day; 10 ms CPU/request | \~15 (upload + polls + views) | \~6,000 receipts/day |
 | Static assets | Free, unlimited | — | — |
-| Workers AI | 10,000 neurons/day | \~37 neurons with one call; \~75 with a repair (1 receipt measured, confirm on 50) | \~130–270 receipts/day |
+| Workers AI | 10,000 neurons/day | \~14 neurons with one call; \~28 with a repair (Gemma 4, 12-receipt eval; check the dashboard) | \~350–700 receipts/day |
 | Queues | 10,000 ops/day; 24 h retention | 3 ops (+1 per retry) | \~3,000 receipts/day |
 | D1 | 5M rows read, 100k rows written/day; 5 GB | \~6–8 writes (incl. 1–3 `ai_usage` rows) | Not a constraint |
 | Google Drive | Per-user API quotas; user's own storage | 2 calls | Not a constraint |
@@ -495,7 +495,8 @@ Expected cost is $0/month. Workers AI's 10,000 neurons/day is the cap that will 
 | --- | --- |
 | Workers AI quota exhausted | Consumer catches the error, acks the message, and parks the receipt in D1: status `queued`, `retry_after` = next 00:05 UTC. The daily Cron Trigger (`5 0 * * *`, the `scheduled` handler) re-sends every parked receipt whose `retry_after` has passed to `RECEIPT_QUEUE` and clears `retry_after`, 50 at a time, each chunk in one D1 batch (the Free plan allows 50 queries per invocation, and a batch counts as one). Queue retries are not used for this: on the Free plan, messages are kept for a fixed 24 h, delays max out at 24 h, and each retry counts toward `max_retries`. The UI shows "waiting for tomorrow's AI quota (after 08:00 SGT)". |
 | Drive 401 / `invalid_grant` | `drive_status='disconnected'`, receipt `failed`, UI prompts to reconnect |
-| Drive 429 / 5xx | Retry with backoff of 30 s, 2 min, 10 min, then `failed` (the consumer sets it on the last delivery) |
+| Drive full (403 `storageQuotaExceeded`) | Upload answers `409 drive_full` and uses no slot; the same file can be sent again |
+| Drive 429 / 5xx, 403 rate limits | Retry with backoff of 30 s, 2 min, 10 min, then `failed` (the consumer sets it on the last delivery) |
 | Queue send fails at upload (e.g. Queues daily ops) | The file is already in Drive, so the receipt is parked like an AI-quota park (`error='queue_unavailable'`) and the upload still returns `202`; the cron sends it. The cron also re-sends any receipt `queued` for longer than the queue's 24 h retention. |
 | Invalid LLM JSON twice | No ledger entry. Receipt `needs_review` with `error='invalid_output'`; the review form is pre-filled from the fields that did parse, and the entry is created when the user saves. `ledger_entries` keeps its `NOT NULL` columns. |
 | Error 1027 (daily requests) | Cloudflare answers for the Worker: 429 on `run_worker_first` routes, with no JSON `error`. The SPA recognises that (or a body naming 1027), not other network or server errors, and shows a "service busy, try later" banner until the Worker answers again. Nothing ran, so nothing is reported as saved and nobody is signed out. Uploads are not lost: the batch stops and the page keeps the unsent files behind a "Send again" button. Static pages still load; `/auth/*` navigations show Cloudflare's page |
@@ -610,7 +611,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r test
       - name: Set env
@@ -644,7 +645,7 @@ The biggest risk is extraction accuracy from the free open-source vision model. 
 | --- | --- | --- |
 | Vision model accuracy too low on local receipts | Users fix most entries by hand | 10-receipt regression eval; per-field edit rate from user corrections; `needs_review` flow; optional external model via AI Gateway |
 | Neuron cost per receipt higher than estimated | Free cap at fewer than 100 receipts/day | Measure in M1; track daily from `ai_usage`; cut repair calls with a stricter prompt; resize images harder; upgrade to Paid ($5) |
-| Free-plan CPU (10 ms) exceeded on upload | Error 1101 / failed uploads | Client-side resize; resumable upload straight to Drive for large files |
+| Free-plan CPU (10 ms) exceeded on upload | Error 1102 / failed uploads | Client-side resize; resumable upload straight to Drive for large files |
 | Staging's OAuth project stays in Testing (it is the access control) | Max 100 test users; 7-day refresh-token expiry, so a weekly Drive reconnect | Accepted for testers. Production uses its own published project |
 | Public sign-ups | AI quota exhausted or abuse | 5-user cap, 5 slots a day, 3 retries per receipt, `BLOCKED_EMAILS`, neuron guard; `maxUsers=0` stops sign-ups |
 | User revokes Drive access or deletes files | Broken receipt links | D1 is source of truth; reconnect prompt; link marked unavailable |

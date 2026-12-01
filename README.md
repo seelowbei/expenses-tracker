@@ -8,7 +8,7 @@ The whole stack runs on the **Cloudflare Workers Free plan** ($0/month target).
 
 ## Status
 
-**M4 (ledger UI) complete**: ledger browsing with currency-separated totals (M4.1), entry editing and confirmation (M4.2), the review inbox (M4.3), custom categories (M4.4) and entry deletion (M4.5). M3 and M4 were verified on staging on Nov 19, 2026. Security hardening (response headers and CSP, `__Host-` cookies, capped Drive downloads, push-to-main guard) is merged. An SPA redesign (ledger dashboard with a side rail, date range presets, delete moved to the editor's header menu) is merged (PR #13). The Nov 16 eval re-run on 12 receipts passed date accuracy (91.7%) but missed total accuracy (83.3% versus 90%); both wrong totals were routed to review. Real accuracy will come from user corrections. Work follows the spec's milestones:
+**M4 (ledger UI) complete**: ledger browsing with currency-separated totals (M4.1), entry editing and confirmation (M4.2), the review inbox (M4.3), custom categories (M4.4) and entry deletion (M4.5). M3 and M4 were verified on staging on Nov 19, 2026. Security hardening (response headers and CSP, `__Host-` cookies, capped Drive downloads, push-to-main guard) is merged. An SPA redesign (ledger dashboard with a side rail, date range presets, delete moved to the editor's header menu) is merged (PR #13). The Nov 16 eval re-run on 12 receipts passed date accuracy (91.7%) but missed total accuracy (83.3% versus 90%); both wrong totals were routed to review. Real accuracy will come from user corrections. The public beta's code is built and not yet released to production. Work follows the spec's milestones:
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ The whole stack runs on the **Cloudflare Workers Free plan** ($0/month target).
 | M2 — Auth + Drive | Google sign-in, encrypted refresh tokens, Drive folder, upload | Done ([plan](./documents/M2%20plan.md)) |
 | M3 — Pipeline | Queue consumer, Zod validation, ledger writes, `ai_usage`, retries, quota parking (daily cron), status polling | Done; verified on staging ([plan](./documents/M3%20plan.md)) |
 | M4 — Ledger UI | Category/month views, review & edit, categories, delete | Done; verified on staging ([plan](./documents/M4%20plan.md)) |
-| **M5 — Hardening & prod** | CI/CD, prod env, limit banners, privacy policy, [public beta](./documents/Beta%20release%20plan.md) | Next |
+| **M5 — Hardening & prod** | CI/CD, prod env, limit banners, privacy policy, [public beta](./documents/Beta%20release%20plan.md) | In progress |
 
 ## Stack
 
@@ -56,7 +56,7 @@ One Worker script does everything: `fetch` serves the SPA and API, `queue` runs 
 
 When a free-plan limit runs out, the request fails instead of being billed. Each failure leaves the receipt in a recoverable state: retries with backoff, quota parking until the daily cron, or `failed` with a retry button.
 
-## Repo layout (planned)
+## Repo layout
 
 ```text
 documents/              Technical spec and other project docs
@@ -77,7 +77,7 @@ infrastructure/
 
 ## Prerequisites
 
-- Node.js 22+ and pnpm 10+
+- Node.js 26 (what CI uses) and pnpm 10+
 - A Cloudflare account (Free plan) with two API tokens: provisioning and dev (see [Cloudflare tokens](#cloudflare-tokens))
 - Pulumi CLI logged in to Pulumi Cloud (staging/production only)
 - A Google Cloud project with the Drive API enabled
@@ -164,12 +164,12 @@ CI runs tests, builds the SPA and Worker bundle, applies D1 migrations (`--remot
 
 | Service | Daily limit (resets 00:00 UTC / 08:00 SGT) | Binds first? |
 | --- | --- | --- |
-| Workers AI | 10,000 neurons | **Yes** (~100–200 receipts/day) |
+| Workers AI | 10,000 neurons | **Yes** (~350–700 receipts/day, estimated) |
 | Workers | 100,000 requests; 10 ms CPU/request | CPU per request is the tight one |
 | Queues | 10,000 ops; 24 h retention | No |
 | D1 | 5M rows read, 100k written | No |
 
-Upgrade to Workers Paid ($5/month) when neurons regularly exceed ~8,000/day or CPU errors (1101) appear.
+Upgrade to Workers Paid ($5/month) when neurons regularly exceed ~8,000/day or CPU errors (1102) appear.
 
 ## Working with coding agents
 
