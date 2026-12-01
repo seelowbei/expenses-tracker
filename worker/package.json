@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "mkdir -p ../web/dist && wrangler dev --test-scheduled",
     "bundle": "mkdir -p ../web/dist && wrangler deploy --dry-run --outdir dist",
-    "types": "wrangler types",
+    "types": "wrangler types --env-file=.dev.vars.sample",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "eval": "tsx eval/run.ts",

@@ -113,7 +113,8 @@ const worker = new cloudflare.WorkersScript("worker", {
     ...optionalText("MAX_USERS", "maxUsers"),
     ...optionalText("DAILY_UPLOAD_LIMIT", "dailyUploadLimit"),
   ],
-  observability: { enabled: true },
+  // No invocation logs: they hold request URLs, and the OAuth callback's URL holds a code. Also in wrangler.jsonc.
+  observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
 });
 
 // One receipt per invocation so CPU budget and failures stay isolated.

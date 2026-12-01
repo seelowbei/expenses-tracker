@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { eq, inArray } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { receipts } from "../src/db/schema";
+import { receipts, sessions } from "../src/db/schema";
 import { accessPolicy } from "../src/auth/access-policy";
 import { getDb } from "../src/db/client";
 import { runDailyCron, runParkCron } from "../src/pipeline/cron";
@@ -31,6 +31,18 @@ describe("timing", () => {
 
   it("backs off 30 s, 2 min, 10 min", () => {
     expect([1, 2, 3, 4].map(retryDelaySeconds)).toEqual([30, 120, 600, 600]);
+  });
+});
+
+describe("runDailyCron", () => {
+  it("removes ended sessions only", async () => {
+    const a = await seedUser();
+    const until = async (id: string, expiresAt: string) => { await db().insert(sessions).values({ id, userId: a.id, expiresAt }); };
+    await until("ended", "2026-11-12T00:04:59.999Z");
+    await until("ending", NOW.toISOString());
+    await until("live", "2026-11-12T00:05:00.001Z");
+    await runDailyCron(db(), fakeQueue().queue, OPEN, NOW);
+    expect((await db().select({ id: sessions.id }).from(sessions).where(inArray(sessions.id, ["ended", "ending", "live"]))).map((s) => s.id)).toEqual(["live"]);
   });
 });
 
@@ -133,8 +145,8 @@ describe("runParkCron", () => {
         const result = await runDailyCron(getDb(d1), q.queue, OPEN, NOW);
         expect(result.resent).toBe(expected);
         expect(new Set(q.sent.map((m) => m.receiptId)).size).toBe(expected);
-        // Purge, sweep, users and due receipts, then one batch per chunk of 50.
-        expect(usage.queries).toBe(4 + expected / 50);
+        // Two purges, sweep, users and due receipts, then one batch per chunk of 50.
+        expect(usage.queries).toBe(5 + expected / 50);
       },
     );
 
@@ -144,7 +156,7 @@ describe("runParkCron", () => {
       const q = fakeQueue();
       q.state.failing = true;
       expect((await runDailyCron(getDb(d1), q.queue, OPEN, NOW)).resent).toBe(0);
-      expect(usage.queries).toBe(6);
+      expect(usage.queries).toBe(7);
       const rows = await db().select().from(receipts);
       expect(rows).toHaveLength(50);
       for (const r of rows) expect(r).toMatchObject({ status: "queued", retryAfter: "2026-11-13T00:05:00.000Z", error: "queue_unavailable" });

@@ -1,7 +1,8 @@
-// `scheduled` handler (daily, PARK_CRON): purge expired deletion records, sweep crashed receipts, then re-send parked and orphaned ones.
+// `scheduled` handler (daily, PARK_CRON): purge expired deletion records and sessions, sweep crashed receipts, then re-send parked and orphaned ones.
 // A system job over all users: every write is still scoped by receipt id and user id.
 import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { AccessPolicy } from "../auth/access-policy";
+import { purgeExpiredSessions } from "../auth/session";
 import type { Db } from "../db/client";
 import { purgeDeletedAccounts } from "../db/deleted-accounts";
 import { receipts, users } from "../db/schema";
@@ -26,6 +27,11 @@ export async function runDailyCron(db: Db, queue: Queue<ReceiptMessage>, policy:
     log("deleted_accounts_purged", { count: await purgeDeletedAccounts(db, now) });
   } catch (e) {
     log("deleted_accounts_purge_failed", { name: (e as Error).name });
+  }
+  try {
+    log("sessions_purged", { count: await purgeExpiredSessions(db, now) });
+  } catch (e) {
+    log("sessions_purge_failed", { name: (e as Error).name });
   }
   return runParkCron(db, queue, policy, now);
 }
