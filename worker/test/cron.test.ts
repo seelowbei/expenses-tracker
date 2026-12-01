@@ -1,10 +1,12 @@
-import { eq } from "drizzle-orm";
+import { env } from "cloudflare:workers";
+import { eq, inArray } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { receipts } from "../src/db/schema";
 import { accessPolicy } from "../src/auth/access-policy";
-import { runParkCron } from "../src/pipeline/cron";
+import { getDb } from "../src/db/client";
+import { runDailyCron, runParkCron } from "../src/pipeline/cron";
 import { nextParkTime, retryDelaySeconds } from "../src/pipeline/timing";
-import { db, fakeQueue, seedUser } from "./helpers";
+import { d1WithQueryLimit, db, fakeQueue, seedUser } from "./helpers";
 
 const OPEN = accessPolicy({});
 const NOW = new Date("2026-11-12T00:05:00.000Z");
@@ -108,5 +110,60 @@ describe("runParkCron", () => {
     await runParkCron(db(), q.queue, OPEN, new Date("2026-11-15T00:05:00.000Z"));
     expect(q.sent.map((m) => m.receiptId)).toEqual(expect.arrayContaining([parked, quota, orphan]));
     expect(await row(parked)).toMatchObject({ status: "queued", retryAfter: null, error: null });
+  });
+
+  describe("with receipts from many users", () => {
+    const DUE = "2026-11-12T00:05:00.000Z";
+
+    /** One receipt per user, then the next, so that every chunk holds as many users as it can. */
+    async function parkInterleaved(userCount: number, perUser: number): Promise<string[]> {
+      await db().delete(receipts);
+      const ids: string[] = [];
+      const userIds: string[] = [];
+      for (let i = 0; i < userCount; i++) userIds.push((await seedUser({ email: `cron-many-${i}@example.com` })).id);
+      for (let n = 0; n < perUser; n++) for (const id of userIds) ids.push(await receipt(id, { retryAfter: DUE, error: "ai_quota" }));
+      return ids;
+    }
+
+    it.each([["fifty users", 50, 5, 250], ["five users and the run's maximum", 5, 210, 1000]])(
+      "stays inside D1's 50 queries per invocation: %s", async (_, userCount, perUser, expected) => {
+        await parkInterleaved(userCount, perUser);
+        const { d1, usage } = d1WithQueryLimit(50);
+        const q = fakeQueue();
+        const result = await runDailyCron(getDb(d1), q.queue, OPEN, NOW);
+        expect(result.resent).toBe(expected);
+        expect(new Set(q.sent.map((m) => m.receiptId)).size).toBe(expected);
+        // Purge, sweep, users and due receipts, then one batch per chunk of 50.
+        expect(usage.queries).toBe(4 + expected / 50);
+      },
+    );
+
+    it("re-parks a whole chunk of many users in one query when the queue refuses it", async () => {
+      await parkInterleaved(50, 1);
+      const { d1, usage } = d1WithQueryLimit(50);
+      const q = fakeQueue();
+      q.state.failing = true;
+      expect((await runDailyCron(getDb(d1), q.queue, OPEN, NOW)).resent).toBe(0);
+      expect(usage.queries).toBe(6);
+      const rows = await db().select().from(receipts);
+      expect(rows).toHaveLength(50);
+      for (const r of rows) expect(r).toMatchObject({ status: "queued", retryAfter: "2026-11-13T00:05:00.000Z", error: "queue_unavailable" });
+    });
+
+    it("unparks a chunk together or not at all: when one user's update fails, nothing is sent", async () => {
+      const ids = await parkInterleaved(3, 1);
+      await env.DB.prepare(`CREATE TRIGGER fail_unpark BEFORE UPDATE ON receipts WHEN OLD.id = '${ids[1]}' BEGIN SELECT RAISE(ABORT, 'test'); END`).run();
+      const q = fakeQueue();
+      try {
+        await expect(runParkCron(db(), q.queue, OPEN, NOW)).rejects.toThrow();
+      } finally {
+        await env.DB.prepare("DROP TRIGGER fail_unpark").run();
+      }
+      expect(q.sent).toEqual([]);
+      const rows = await db().select().from(receipts).where(inArray(receipts.id, ids));
+      expect(rows.map((r) => r.retryAfter)).toEqual([DUE, DUE, DUE]);
+
+      expect((await runParkCron(db(), q.queue, OPEN, NOW)).resent).toBe(3);
+    });
   });
 });

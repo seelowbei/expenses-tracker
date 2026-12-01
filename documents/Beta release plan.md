@@ -1,12 +1,12 @@
-# Public beta release plan (50 users)
+# Public beta release plan (5 users)
 
-Status: planned, Nov 30, 2026. D1–D30 decided. Task status is in the overview.
+Status: B0–B4 built, except the optional B4.5; B5 to do. Planned Nov 30, 2026. D1–D31 decided. Task status is in the overview.
 
 ## Rules
 
 | Rule | Behaviour |
 | --- | --- |
-| User cap | 50 rows in `users`. Existing users can always sign in. The owner counts, but is never refused |
+| User cap | 5 rows in `users`. Existing users can always sign in. The owner counts, but is never refused |
 | Daily allowance | 5 slots per user per Singapore day. An accepted upload (file saved to Drive, receipt `queued`) and each manual retry use one slot |
 | Reset | 00:00 Singapore time (UTC+8, no DST), stated in the UI. The AI quota resets separately, at 08:00 SGT |
 | Failed upload | Uses no slot |
@@ -21,7 +21,7 @@ Status: planned, Nov 30, 2026. D1–D30 decided. Task status is in the overview.
 | # | Question | Decision |
 | --- | --- | --- |
 | D1 | Who can use each environment? | Two Google Cloud projects. Production: In production, open to the public. Staging: stays in Testing, so only the owner and testers on Google's test-user list can sign in. No app-side allow-list |
-| D2 | Does deleting an account free one of the 50 places? | Yes: the cap counts current accounts |
+| D2 | Does deleting an account free one of the 5 places? | Yes: the cap counts current accounts |
 | D3 | Delete then re-register would reset the 5 uploads. How to stop it? | Block re-registration until the next Singapore midnight, using a keyed hash of the Google subject that is then purged. Disclose it in the privacy policy |
 | D4 | Cap manual retries? | 3 per receipt, and each uses a daily slot |
 | D5 | How is an abusive account or former tester removed? | `BLOCKED_EMAILS` secret, checked at sign-in, on every request and before background work. It survives account deletion |
@@ -46,10 +46,11 @@ Status: planned, Nov 30, 2026. D1–D30 decided. Task status is in the overview.
 | D24 | How do the public pages name the operator? | As the owner of the GitHub repository `seelowbei/expenses-tracker` |
 | D25 | How can people make contact? | The public issue tracker for now. A private channel is added before B5.5 (B5.7) |
 | D26 | State Google's Limited Use compliance? | Yes, on the privacy page. Using Google user data in a new way needs notice and consent first. The operator reads receipts or ledgers only with consent for specific data, for security, or if the law requires it |
-| D27 | Show the 50 and 5 on the sign-in page and terms? | No: they say only that accounts and daily uploads are limited |
+| D27 | Show the account and daily limits on the sign-in page and terms? | No: they say only that accounts and daily uploads are limited |
 | D28 | `/Privacy` and `/Terms` with capitals? | The SPA redirects them to the exact path |
 | D29 | Clicking Sign in during Error 1027? | Accepted: Cloudflare's own page shows |
 | D30 | A 429 that names no Cloudflare code? | Shown as busy. A WAF rule (B4.5) could cause one |
+| D31 | How many users in the production beta? | 5, existing accounts included (was 50). The cap comes from config, so a later increase needs no code change, but needs the capacity estimate and B5.6 checks redone first |
 
 ## Design
 
@@ -66,7 +67,7 @@ All new config is optional in Pulumi, so a missing value restricts the app inste
 
 Owner matching is case-insensitive against the Google-verified email stored at the last sign-in. It is decided on the server, never from request input.
 
-**User cap.** The callback updates an existing `google_sub`. Otherwise it runs one `INSERT … SELECT … WHERE (SELECT count(*) FROM users) < MAX_USERS … ON CONFLICT`, so two sign-ins cannot both take place 50. No row returned means `signup_full`, with nothing stored and no Drive folder created. By then the user has granted Drive access at Google, so a new sign-in refused with `signup_full`, `account_blocked` or `account_recently_deleted` (D17) also revokes that grant, best effort (D8 covers the other failures). (Tested against this schema in SQLite.)
+**User cap.** The callback updates an existing `google_sub`. Otherwise it runs one `INSERT … SELECT … WHERE (SELECT count(*) FROM users) < MAX_USERS … ON CONFLICT`, so two sign-ins cannot both take the last place. No row returned means `signup_full`, with nothing stored and no Drive folder created. By then the user has granted Drive access at Google, so a new sign-in refused with `signup_full`, `account_blocked` or `account_recently_deleted` (D17) also revokes that grant, best effort (D8 covers the other failures). (Tested against this schema in SQLite.)
 
 **Daily allowance.** A new `usage_events` table: `id`, `user_id` (cascade), `receipt_id` (set null), `kind` (`upload` or `retry`), `day` (`YYYY-MM-DD`, Singapore), `created_at`. A column on `receipts` is not enough: one receipt can use slots on several days.
 
@@ -96,7 +97,7 @@ Owner matching is case-insensitive against the Google-verified email stored at t
 
 Work in flight must stop cleanly: an upload that finds its user gone returns `401 account_deleted` and sends no message (today it dereferences a missing row); a consumer that finds its user gone acks (today its `ai_usage` insert fails the foreign key and retries). A file already sent to Drive stays there.
 
-**Capacity.** 50 × 5 = 250 extraction runs/day, retries included. At about 14 neurons each that is 3,500 of 10,000, or 7,000 if every one needs a repair. Those are eval estimates, so check the dashboard. The owner's unlimited use draws on the same quota; when it runs out, everyone's receipts park until 08:00 SGT. Staging and local use share the account too.
+**Capacity.** 5 × 5 = 25 extraction runs/day, manual retries included; the owner's unlimited uploads and automatic queue redeliveries come on top. At about 14 neurons each, 25 runs are 350 of 10,000, or 700 if every one needs a repair. Those are eval estimates, so check the dashboard. The owner's unlimited use draws on the same quota; when it runs out, everyone's receipts park until 08:00 SGT. Staging and local use share the account too.
 
 ## Tasks
 
@@ -112,7 +113,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B0.4 (you) | Create the staging Google project; switch staging and local to it | – | Done |
 | B1.1 | Owner, block list, user cap and daily limit settings | B0.3 | Done |
 | B1.2 | Owner and block checks at sign-in, on requests, in queue and cron | B0.3 | Done |
-| B1.3 | Atomic 50-user cap | B0.3 | Done |
+| B1.3 | Atomic user cap | B0.3 | Done |
 | B1.4 | Revoke Google access when a sign-in is refused | B0.3 | Done |
 | B1.5 | Messages for a full beta and blocked accounts | B0.3 | Done |
 | B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | Done |
@@ -134,7 +135,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B5.4 (you) | Publish `v0.3.0` and check it | B5.3 | To do |
 | B5.5 (you) | Publish the production consent screen | B0.4, B5.4, B5.7, B4.5 decided | To do |
 | B5.8 (you) | Check with someone outside the test list, for a few days | B5.5 | To do |
-| B5.6 (you) | Release `maxUsers=50` (`v0.3.1`), watch daily for a week | B5.8 | To do |
+| B5.6 (you) | Watch daily for a week | B5.8 | To do |
 
 ### B0 — Foundations
 
@@ -151,7 +152,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
   *Done when:* missing or malformed values give the "If unset" behaviour, under test.
 - [x] **B1.2** Access policy module (owner, blocked), used by the callback, `requireUser`, the queue consumer and the cron.
   *Done when:* a blocked user cannot sign in, loses their sessions, and their queued and parked receipts use no Drive or AI calls.
-- [x] **B1.3** Atomic 50-user cap.
+- [x] **B1.3** Atomic user cap.
   *Done when:* tests cover 49→50, 50→refused, two concurrent sign-ins for the last place, existing user when full, owner when full, `MAX_USERS=0`.
 - [x] **B1.4** Google revoke helper, called when a new sign-in is refused. The token goes in the POST body and is never logged.
   Revoking ends the grant for the whole Google project. Since B0.4 that no longer reaches production, but staging and local share a project: refusing someone on one also ends their Drive access on the other.
@@ -195,7 +196,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
   - CPU time of sign-in, uploads, retries, deletion and the queue consumer in the Cloudflare dashboard, against 10 ms.
   - Rehearse the [kill switch](../infrastructure/README.md#kill-switch-public-beta), including the by-hand way, and restore the settings.
   - Covered by automated tests only: the neuron guard, Error 1027, and re-uploading after `drive_file_missing` (the file would have to be deleted in the seconds before processing).
-- [ ] **B5.3** *(you)* Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
+- [ ] **B5.3** *(you)* Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` (the final values, D31) are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
 - [ ] **B5.4** *(you)* Note the time (the point to restore D1 to), then publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
   *Done when:* migrations `0004` and `0005` are applied, existing ledgers and receipts still open, the owner has no daily limit, the second user has 5 slots, and the user count is known and below 5.
 - [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 and B5.7 are done, the release is live and B4.5 is done or skipped. Never publish the staging one.
@@ -204,8 +205,8 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
   - Existing users then sign out and in again: tokens issued in Testing may still expire after 7 days.
 - [ ] **B5.8** *(you)* For a few days before B5.6, with a Google account outside the test list: sign up, upload, export, delete. Fill the 5 places, or lower `maxUsers`, and check that the next person gets `signup_full` and that the app is gone from their Google connections.
   *Done when:* all of that works, and B5.6's checks have passed every day.
-- [ ] **B5.6** *(you)* Set `maxUsers=50` on the production stack, merge it, and publish `v0.3.1`. Re-running `v0.3.0` would deploy 5 again. Check daily for the first week:
-  - Neurons: measured use averages under 38 per extraction run (9,500 ÷ 250), by the Cloudflare dashboard.
+- [ ] **B5.6** *(you)* Check daily for the first week after B5.8:
+  - Neurons: under 8,000 a day for the whole account, by the Cloudflare dashboard. Also compare the average per extraction run with the estimated 14.
   - CPU: no request over 10 ms or Error 1102. No unexplained `unhandled_error` in the logs.
   - Queue: `receipts-production-dlq` is empty. Nothing consumes it, and the Free plan drops its messages after 24 hours.
   - If any fails, set `maxUsers=0` until it is understood.

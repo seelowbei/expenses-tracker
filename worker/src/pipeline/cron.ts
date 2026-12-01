@@ -11,7 +11,7 @@ import { nextParkTime, PROCESSING_TIMEOUT_MS, QUEUE_RETENTION_MS } from "./timin
 
 /** Queue sendBatch takes up to 100 messages; D1 binds up to 100 parameters, so ids go 50 at a time. */
 const CHUNK = 50;
-/** Per run. Two users stay far below this; anything left waits for the next day. */
+/** Per run. The beta stays far below this; anything left waits for the next day. */
 const MAX_PER_RUN = 1000;
 
 export interface CronResult {
@@ -68,21 +68,23 @@ export async function runParkCron(db: Db, queue: Queue<ReceiptMessage>, policy: 
     const chunk = due.slice(i, i + CHUNK);
     // Unparked before the send: the consumer skips receipts that still have retry_after, and a message
     // can arrive before this run's next statement.
-    const setParked = (retryAfter: string | null, error: string | null) =>
-      Promise.all(
-        [...new Set(chunk.map((r) => r.userId))].map((userId) =>
-          db
-            .update(receipts)
-            .set({ retryAfter, error })
-            .where(
-              and(
-                inArray(receipts.id, chunk.filter((r) => r.userId === userId).map((r) => r.id)),
-                eq(receipts.userId, userId),
-                eq(receipts.status, "queued"),
-              ),
+    // One batch: D1 counts it as one query (Free: 50 per invocation), and the chunk changes as a whole or not at all.
+    const setParked = (retryAfter: string | null, error: string | null) => {
+      const updates = [...new Set(chunk.map((r) => r.userId))].map((userId) =>
+        db
+          .update(receipts)
+          .set({ retryAfter, error })
+          .where(
+            and(
+              inArray(receipts.id, chunk.filter((r) => r.userId === userId).map((r) => r.id)),
+              eq(receipts.userId, userId),
+              eq(receipts.status, "queued"),
             ),
-        ),
+          ),
       );
+      // Cast: batch needs a non-empty tuple, and a chunk always has at least one receipt.
+      return db.batch(updates as [(typeof updates)[number], ...typeof updates]);
+    };
     await setParked(null, null);
     try {
       await queue.sendBatch(chunk.map((r) => ({ body: { receiptId: r.id, userId: r.userId } })));
