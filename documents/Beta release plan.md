@@ -118,7 +118,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.1 | Privacy and terms pages | – | Done |
 | B4.2 | Beta notice on the sign-in page | – | Done |
 | B4.3 | AI quota guard | – | Done |
-| B4.4 | "Service busy" banner | – | To do |
+| B4.4 | "Service busy" banner | – | Done |
 | B4.5 (you, optional) | Cloudflare rate-limiting rule | – | To do |
 | B5.1 | Full tests, security review, `pulumi preview` | B0–B4 | To do |
 | B5.2 | Staging check of every rule | B5.1 | To do |
@@ -171,7 +171,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [x] **B4.1** Public `/privacy` and `/terms` pages, linked from sign-in. Cover: data stored, Workers AI and Google Drive processing, retention, deletion, D1 Time Travel (backups keep deleted data up to 7 days), the D3 hash, contact.
 - [x] **B4.2** Sign-in page: beta notice, 50-user cap, 5 a day, Singapore reset, AI results need checking.
 - [x] **B4.3** Neuron guard: park non-owner receipts near 9,500/day. Deleting an account removes its `ai_usage`, so this sum can read low; the existing quota error stays the backstop.
-- [ ] **B4.4** "Service busy" banner for Error 1027.
+- [x] **B4.4** "Service busy" banner for Error 1027.
 - [ ] **B4.5** *(you, optional)* One free-plan WAF rate-limiting rule on `/api/*` and `/auth/*`. Free counts by IP over 10 s only, so set it loosely. The spec's "no rate limiting" was accepted for two users and says to revisit.
 
 ### B5 — Release (last)

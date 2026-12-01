@@ -7,10 +7,12 @@ import { DeleteAccountDialog } from "./account/DeleteAccountDialog";
 import { DeletedNotice } from "./account/DeletedNotice";
 import type { DeletionResult } from "./account/deletion";
 import { ApiError, getMe, listReceipts, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
+import { BusyBanner, useServiceBusy } from "./BusyBanner";
 import { prepareFile, PrepareError } from "./prepare";
 import { ReviewInbox } from "./ledger/ReviewInbox";
 import { LedgerView } from "./ledger/LedgerView";
 import { clearDeletedAccount, clearSession, NOTICE_KEY } from "./query-client";
+import { isServiceBusy, NOT_SENT_BUSY, serviceBusy } from "./service-busy";
 import { DELETE_SIGNED_OUT, isSignedOut, sessionNotice as noticeFor, signInNotice, uploadNotice } from "./session-notice";
 
 function takeUrlError(): string | null {
@@ -40,6 +42,7 @@ export function App() {
     // An open page shows the new day's slots without being reloaded.
     refetchInterval: (q) => (q.state.data ? msToReset(q.state.data.uploads) : false),
   });
+  const busy = useServiceBusy();
   useEffect(() => {
     if (me.isSuccess) qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" && q.queryKey[1] !== me.data?.email });
   }, [qc, me.isSuccess, me.data?.email]);
@@ -86,6 +89,7 @@ export function App() {
       </header>
 
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-5 sm:py-6">
+      <BusyBanner />
       {notice && (
         <p role="alert" className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
           {notice}
@@ -103,7 +107,7 @@ export function App() {
         // Before isError: a failed refresh of the slots must not close the page in the middle of a batch.
         <Home key={me.data.email} me={me.data} onSignedOut={setEnded} />
       ) : me.isError ? (
-        <p className="text-sm text-red-600">Couldn't reach the server. Try again shortly.</p>
+        busy ? null : <p className="text-sm text-red-600">Couldn't reach the server. Try again shortly.</p>
       ) : (
         <SignIn />
       )}
@@ -153,7 +157,9 @@ function SignIn() {
   );
 }
 
-type UploadState = { name: string; state: "preparing" | "uploading" | "done" | "error"; message?: string };
+type UploadState = { name: string; state: "preparing" | "uploading" | "done" | "error"; message?: string;
+  /** Kept only when the service was busy, so it can be sent again. */
+  file?: File };
 
 function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void }) {
   const qc = useQueryClient();
@@ -172,7 +178,8 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
       if (!data) return false;
       const sig = data.map((r) => `${r.id}:${r.status}:${r.error ?? ""}`).join("|");
       if (sig !== lastChange.current.sig) lastChange.current = { sig, at: Date.now() };
-      return data.some(isWorking) && Date.now() - lastChange.current.at < POLL_CAP_MS ? POLL_MS : false;
+      if (!data.some(isWorking) || Date.now() - lastChange.current.at >= POLL_CAP_MS) return false;
+      return serviceBusy.get() ? BUSY_POLL_MS : POLL_MS;
     },
   });
 
@@ -195,9 +202,18 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
     const list = Array.from(files);
     const offset = uploads.length;
     setUploads((u) => [...u, ...list.map((f) => ({ name: f.name, state: "preparing" as const }))]);
+    await sendFiles(list.map((file, k) => ({ file, i: offset + k })));
+  }
+
+  function sendAgain() {
+    const kept = uploads.flatMap(({ file }, i) => (file ? [{ file, i }] : []));
+    for (const { i } of kept) setState(i, { state: "preparing", message: undefined, file: undefined });
+    void sendFiles(kept);
+  }
+
+  async function sendFiles(list: { file: File; i: number }[]) {
     // One at a time: keeps memory low on phones and each request well inside the Worker's limits.
-    for (const [k, file] of list.entries()) {
-      const i = offset + k;
+    for (const [k, { file, i }] of list.entries()) {
       try {
         const prepared = await prepareFile(file);
         setState(i, { state: "uploading" });
@@ -209,10 +225,15 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
           onSignedOut(uploadNotice(e));
           return;
         }
+        if (isServiceBusy(e)) {
+          // Nothing reached the Worker, and later files would fare the same. Not refetched either: that would fail too.
+          for (const later of list.slice(k)) setState(later.i, { state: "error", message: NOT_SENT_BUSY, file: later.file });
+          break;
+        }
         setState(i, { state: "error", message: uploadMessage(e) });
         if (isDailyLimit(e)) {
           // Every later file would be refused too, until midnight in Singapore.
-          for (let j = k + 1; j < list.length; j++) setState(offset + j, { state: "error", message: NOT_SENT });
+          for (const later of list.slice(k + 1)) setState(later.i, { state: "error", message: NOT_SENT });
           void refreshSlots();
           break;
         }
@@ -227,7 +248,7 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
     <main className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
       <div className="flex min-w-0 flex-col gap-5 lg:col-start-2 lg:row-start-1">
         <ReviewInbox account={me.email} revision={reviewRevision} onSaved={reviewed} />
-        <UploadCard me={me} input={input} uploads={uploads} onFiles={(files) => void handleFiles(files)} />
+        <UploadCard me={me} input={input} uploads={uploads} onSendAgain={sendAgain} onFiles={(files) => void handleFiles(files)} />
         <RecentReceipts receipts={receipts} />
       </div>
       <div className="min-w-0 lg:col-start-1 lg:row-start-1">
@@ -239,11 +260,12 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
 
 const ACCEPT = "image/jpeg,image/png,image/heic,image/heif,.heic,.heif,application/pdf";
 
-function UploadCard({ me, input, uploads, onFiles }: {
-  me: Me; input: React.RefObject<HTMLInputElement | null>; uploads: UploadState[]; onFiles: (files: FileList | null) => void;
+function UploadCard({ me, input, uploads, onFiles, onSendAgain }: {
+  me: Me; input: React.RefObject<HTMLInputElement | null>; uploads: UploadState[]; onFiles: (files: FileList | null) => void; onSendAgain: () => void;
 }) {
   const [dragging, setDragging] = useState(false);
   const slots = slotsText(me.uploads);
+  const unsent = uploads.filter((u) => u.file).length;
   return (
     <section aria-labelledby="upload-heading" className="card">
       <label
@@ -272,6 +294,10 @@ function UploadCard({ me, input, uploads, onFiles }: {
           ))}
         </ul>
       )}
+      {unsent > 0 && <div className="mt-2 space-y-2 text-sm">
+        <p className="muted">{unsent === 1 ? "1 file was" : `${unsent} files were`} not saved. Keep this page open and send again later.</p>
+        <button type="button" className="btn" onClick={onSendAgain}>Send again</button>
+      </div>}
       <p className="mt-3 text-xs">
         {me.driveFolderLink ? <a href={me.driveFolderLink} target="_blank" rel="noreferrer" className="link">Open Drive folder</a>
           : <span className="muted">Files go to “Expense Receipts” in your Drive.</span>}
@@ -324,6 +350,8 @@ function UploadIcon() {
 }
 
 const POLL_MS = 3000;
+/** While the daily request limit is reached, asking more often only adds refused requests. */
+const BUSY_POLL_MS = 60_000;
 const POLL_CAP_MS = 15 * 60 * 1000;
 
 /** Queued or processing, and not parked until tomorrow. */

@@ -2,12 +2,14 @@
 // quota resets separately at 08:00 there, and is never mentioned here.
 import type { UploadsDto } from "../../worker/src/contracts/uploads";
 import { ApiError } from "./api-error";
+import { isServiceBusy } from "./service-busy";
 
 export const isDailyLimit = (error: unknown): boolean => error instanceof ApiError && error.code === "daily_limit_reached";
 
 /** Under a receipt whose retry was refused. */
 export function retryMessage(error: unknown): string | null {
   if (!error) return null;
+  if (isServiceBusy(error)) return "Not retried: service busy";
   switch (error instanceof ApiError ? error.code : null) {
     case "daily_limit_reached":
       return "No slots left today. Retry after midnight Singapore time.";
