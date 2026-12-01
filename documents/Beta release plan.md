@@ -104,7 +104,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.5 (you, optional) | Cloudflare rate-limiting rule | – | To do |
 | B5.1 | Full tests, security review, `pulumi preview` | B0–B4 | To do |
 | B5.2 | Staging check of every rule | B5.1 | To do |
-| B5.3 (you) | Set production config with `maxUsers=0` | B5.2 | To do |
+| B5.3 (you) | Set production config with `maxUsers=5` | B5.2 | To do |
 | B5.4 (you) | Publish `v0.3.0` and check owner access | B5.3 | To do |
 | B5.5 (you) | Publish the production consent screen | B0.4, B5.4 | To do |
 | B5.6 (you) | Set `maxUsers=50`, redeploy, watch daily for a week | B5.5 | To do |
@@ -160,7 +160,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 - [ ] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B3.
 - [ ] **B5.2** Staging check with a low `maxUsers`: cap, limit, owner, retry cap and slots, blocking, deletion, sign-up again. Use a throwaway tester for deletion.
-- [ ] **B5.3** *(you)* Set production config: `ownerEmail`, `dailyUploadLimit=5`, and `maxUsers=0` so the deploy opens nothing.
+- [ ] **B5.3** *(you)* Set production config: `ownerEmail`, `dailyUploadLimit=5`, and `maxUsers=5`. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
 - [ ] **B5.4** *(you)* Publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed). Sign in as owner and confirm unlimited uploads.
 - [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 is done and the release is live. Never publish the staging one. Complete brand verification if the name and logo should show.
 - [ ] **B5.6** *(you)* Set `maxUsers=50` and redeploy. Watch errors, neurons, CPU and DLQ daily for the first week.
