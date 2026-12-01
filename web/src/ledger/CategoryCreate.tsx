@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { CATEGORY_NAME_MAX } from "../../../worker/src/contracts/categories";
+import { CATEGORY_NAME_MAX, CUSTOM_CATEGORY_MAX } from "../../../worker/src/contracts/categories";
 import { ApiError } from "../api-error";
 import { editorButton, editorControl } from "./EntryFields";
 
@@ -25,6 +25,8 @@ export function CategoryCreate({ onCreate, onSessionExpired }: {
       if (e instanceof ApiError && e.status === 401) onSessionExpired(e);
       else setError(e instanceof ApiError && e.code === "category_exists"
         ? "A category with this name or a similar name already exists."
+        : e instanceof ApiError && e.code === "category_limit_reached"
+        ? `You already have ${CUSTOM_CATEGORY_MAX} categories of your own, which is the most you can have.`
         : e instanceof ApiError && e.code === "invalid_body"
           ? "Enter a valid category name."
           : "Couldn't confirm category creation. Check the category list before trying again.");

@@ -28,6 +28,6 @@ categoryRoutes.post("/", async (c) => {
     return c.json({ error: "invalid_body", fields }, 400);
   }
   const category = await createCategory(c.var.db, c.var.user.id, parsed.data.name);
-  if (!category) return c.json({ error: "category_exists" }, 409);
+  if (typeof category === "string") return c.json({ error: category }, 409);
   return c.json({ category }, 201);
 });

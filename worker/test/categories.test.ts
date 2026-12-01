@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CUSTOM_CATEGORY_MAX } from "../src/contracts/categories";
 import { categories } from "../src/db/schema";
 import { db, makeApp, ORIGIN, seedUser } from "./helpers";
 
@@ -79,5 +80,38 @@ describe("POST /api/categories", () => {
     expect(await res.json()).toMatchObject({ category: { name: "お土産", slug: /^custom-[a-f0-9]{64}$/ } });
     expect((await post(user.cookie, { name: "お土産" })).status).toBe(409);
     expect((await post(user.cookie, { name: "旅行" })).status).toBe(201);
+  });
+});
+
+describe("the cap on a user's own categories", () => {
+  const fill = async (userId: string, n: number) => {
+    for (let i = 0; i < n; i++) await db().insert(categories).values({ id: crypto.randomUUID(), userId, slug: `own-${i}`, name: `Own ${i}` });
+  };
+
+  it("allows the last place and refuses the next, keeping a duplicate a duplicate", async () => {
+    const user = await seedUser();
+    await fill(user.id, CUSTOM_CATEGORY_MAX - 1);
+    expect((await post(user.cookie, { name: "Last" })).status).toBe(201);
+    const refused = await post(user.cookie, { name: "One more" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "category_limit_reached" });
+    expect(await (await post(user.cookie, { name: "Last" })).json()).toEqual({ error: "category_exists" });
+  });
+
+  it("gives the last place to one of several parallel requests", async () => {
+    const user = await seedUser();
+    await fill(user.id, CUSTOM_CATEGORY_MAX - 1);
+    const results = await Promise.all(["A1", "B2", "C3", "D4"].map((name) => post(user.cookie, { name })));
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
+  });
+
+  it("counts each user's own, and keeps what someone already has above it", async () => {
+    const a = await seedUser();
+    const b = await seedUser({ email: "bob@example.com" });
+    await fill(a.id, CUSTOM_CATEGORY_MAX + 2);
+    expect((await post(a.cookie, { name: "More" })).status).toBe(409);
+    expect((await post(b.cookie, { name: "More" })).status).toBe(201);
+    const list = await (await makeApp().request("/api/categories", { headers: { Cookie: a.cookie } })).json<{ categories: { name: string }[] }>();
+    expect(list.categories.filter((c) => c.name.startsWith("Own "))).toHaveLength(CUSTOM_CATEGORY_MAX + 2);
   });
 });
