@@ -20,6 +20,12 @@ export function nextParkTime(now: Date): string {
   return t.toISOString();
 }
 
+/** The Workers AI quota day containing `now`: 00:00 UTC up to the next one. Not the Singapore day of the slots. */
+export function aiQuotaDay(now: Date): { from: string; to: string } {
+  const day = (offset: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)).toISOString();
+  return { from: day(0), to: day(1) };
+}
+
 /** A receipt still `processing` after this is treated as crashed (the message died in the DLQ). */
 export const PROCESSING_TIMEOUT_MS = 60 * 60 * 1000;
 

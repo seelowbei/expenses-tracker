@@ -497,7 +497,7 @@ Expected cost is $0/month. Workers AI's 10,000 neurons/day is the cap that will 
 
 **Upgrade trigger:** move to Workers Paid ($5/month) when neurons regularly exceed about 8,000/day or CPU errors appear. Paid adds $0.011 per 1,000 neurons beyond the free allocation and up to 5 min CPU. Daily neurons come from `ai_usage` (`SUM(neurons_est)` per UTC day), checked against the Workers AI dashboard now and then because `neurons_est` is an estimate.
 
-**Optional quota guard:** before an AI call, the consumer can read today's `SUM(neurons_est)` and, above about 9,500, park the receipt as in "Workers AI quota exhausted" above instead of making a call that will fail.
+**Quota guard (beta):** before any Drive or AI call, the consumer reads `SUM(neurons_est)` for the current UTC day over all users, the owner included. At 9,500 or more it parks the receipt as in "Workers AI quota exhausted" above, using no slot. The owner's receipts are never parked by it, and users never see the sum. It is an estimate that can read low (deleted accounts, calls in progress or without token counts, and staging or local use of the same account's quota) and concurrent consumers can overshoot it, so the quota error stays the backstop.
 
 Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/limits) · [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Queues pricing](https://developers.cloudflare.com/queues/pricing/) · [Markdown conversion](https://developers.cloudflare.com/workers-ai/features/markdown-conversion/)
 
