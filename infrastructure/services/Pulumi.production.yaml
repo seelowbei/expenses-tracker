@@ -18,3 +18,7 @@ config:
     secure: AAABAGQNy473CwVqzE82TRGXmbdTJcFf5jl5PZthc7z3Q1u2BhdOaCdt1AJCeu/5M3sRKVyPRUL3mp+ZA/NuyXzIex4YWfHSsWz34A==
   expense-services:tokenEncKey:
     secure: AAABAPSlFqnWj0+/SDfpHeUooeIliQCNX7LiymauM31e7qNnQz4J4K/SBlEImrQCPTOt+ha3Snpm36Y0Zm2YVTaJUjCyMmSq/gVl9Q==
+  expense-services:dailyUploadLimit: "5"
+  expense-services:maxUsers: "5"
+  expense-services:ownerEmail:
+    secure: AAABAOnp7rV3ihz1iAjeOCimYuXK+AKeiPH8zuDhJag0BXV7LYq9vIVWxSdmcl5iXxpM
