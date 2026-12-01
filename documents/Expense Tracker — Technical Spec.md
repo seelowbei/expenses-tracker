@@ -4,7 +4,8 @@ Nov 9, 2026
 
 **Revisions**
 
-- Nov 30, 2026 (public beta, planned; each part is in code once its task in `documents/Beta release plan.md` is done): production opens to the public, capped at 50 users; 5 upload or retry slots per user per Singapore day, unlimited for the owner; 3 manual retries per receipt; account deletion; a block list; separate Google Cloud projects for staging and production. See "Public beta".
+- Dec 1, 2026 (public beta): the production user cap is 5, not 50 (plan, D31).
+- Nov 30, 2026 (public beta, planned; each part is in code once its task in `documents/Beta release plan.md` is done): production opens to the public, capped at 50 users (5 since Dec 1, 2026); 5 upload or retry slots per user per Singapore day, unlimited for the owner; 3 manual retries per receipt; account deletion; a block list; separate Google Cloud projects for staging and production. See "Public beta".
 - Nov 11, 2026 (M3): the consumer itself sets `failed` on the last delivery (no DLQ consumer; the DLQ only catches crashed Workers, and the daily cron fails receipts left in `processing` for over an hour); post-validation reasons are stored in `receipts.review_reasons`; `POST /api/receipts/:id/retry` ships in M3; a failed queue send at upload parks the receipt for the cron; the cron also re-sends receipts queued longer than the queue's 24 h retention; a receipt whose Drive file was deleted can be uploaded again.
 - Nov 10, 2026 (M2): OAuth uses `oauth4webapi` instead of `arctic`, which npm marks as no longer supported; logout deletes all of the user's sessions; the resumable upload for files over 5 MB is deferred to M5 (until then `413 file_too_large`); the app never deletes, trashes or overwrites Drive files, so deleting a ledger entry keeps its file (was: optional `files.delete`).
 - Nov 10, 2026: capture the transaction time when the receipt prints one (`txn_time`); record Workers AI usage (tokens, estimated neurons) per model call in a new `ai_usage` table; extraction prompt and post-validation updated from the first M1 runs.
@@ -32,7 +33,7 @@ A web app where users sign in with Google, upload a receipt (image or PDF), and 
 
 - Target hosting cost of $0/month; $5/month Workers Paid is the first step up
 - No servers or containers: Workers, D1, Queues and Workers AI only
-- Google OAuth limited to non-sensitive scopes, so no security assessment is needed. Production is a public beta capped at 50 users; staging is limited to the owner and testers (see "Public beta")
+- Google OAuth limited to non-sensitive scopes, so no security assessment is needed. Production is a public beta capped at 5 users; staging is limited to the owner and testers (see "Public beta")
 
 ## Architecture
 
@@ -349,7 +350,7 @@ In code once its task is marked Done in `documents/Beta release plan.md`, which 
 | --- | --- | --- | --- |
 | `OWNER_EMAIL` | `ownerEmail` | secret | Nobody is the owner |
 | `BLOCKED_EMAILS` | `blockedEmails` | secret, comma-separated | Nobody blocked |
-| `MAX_USERS` | `maxUsers` | plain text (production: 50) | 0: no new accounts |
+| `MAX_USERS` | `maxUsers` | plain text (production: 5) | 0: no new accounts |
 | `DAILY_UPLOAD_LIMIT` | `dailyUploadLimit` | plain text (5) | 0: no uploads except the owner's |
 
 Emails match case-insensitively against the Google-verified address stored at the last sign-in.
@@ -645,13 +646,13 @@ The biggest risk is extraction accuracy from the free open-source vision model. 
 | Neuron cost per receipt higher than estimated | Free cap at fewer than 100 receipts/day | Measure in M1; track daily from `ai_usage`; cut repair calls with a stricter prompt; resize images harder; upgrade to Paid ($5) |
 | Free-plan CPU (10 ms) exceeded on upload | Error 1101 / failed uploads | Client-side resize; resumable upload straight to Drive for large files |
 | Staging's OAuth project stays in Testing (it is the access control) | Max 100 test users; 7-day refresh-token expiry, so a weekly Drive reconnect | Accepted for testers. Production uses its own published project |
-| Public sign-ups | AI quota exhausted or abuse | 50-user cap, 5 slots a day, 3 retries per receipt, `BLOCKED_EMAILS`, neuron guard; `maxUsers=0` stops sign-ups |
+| Public sign-ups | AI quota exhausted or abuse | 5-user cap, 5 slots a day, 3 retries per receipt, `BLOCKED_EMAILS`, neuron guard; `maxUsers=0` stops sign-ups |
 | User revokes Drive access or deletes files | Broken receipt links | D1 is source of truth; reconnect prompt; link marked unavailable |
 | Drive API Terms on storing app content in Drive | Policy issue at verification | Files are uploaded by the user into their own Drive; confirm wording before submitting |
 
 **Open questions**
 
-- [x] Personal-only, or open to other users? Decided Nov 30, 2026: public beta capped at 50 users (reverses personal use for two people).
+- [x] Personal-only, or open to other users? Decided Nov 30, 2026: public beta capped at 50 users (reverses personal use for two people). Cap reduced to 5 on Dec 1, 2026.
 - [ ] Multi-currency: store only, or convert to a home currency for totals? Decided: store only. Each entry keeps its original currency, there are no FX rates or conversion, and totals are grouped by currency (e.g. SGD 1,240.50 · MYR 86.00).
 - [ ] Scanned PDFs: v1 rejects them; is client-side page-to-image rendering needed for launch? Decided: deferred to a later stage. v1 shows an "upload a photo or screenshot instead" message for scanned PDFs.
 - [x] Custom domain: decided Nov 30, 2026. Staging on `expenses-staging.cellow.space`, production on `expenses.cellow.space`.

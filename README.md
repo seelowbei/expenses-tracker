@@ -1,6 +1,6 @@
 # Expense Tracker
 
-Expense tracker, built for two users and being prepared for a public beta capped at 50 ([plan](./documents/Beta%20release%20plan.md)). Sign in with Google, upload a receipt (photo or PDF), and an AI agent extracts merchant, date, total, tax, currency and line items, picks a category, and records the expense in a per-category ledger. The original file is saved to `Expense Receipts/` in the user's own Google Drive.
+Expense tracker, built for two users and being prepared for a public beta capped at 5 users ([plan](./documents/Beta%20release%20plan.md)). Sign in with Google, upload a receipt (photo or PDF), and an AI agent extracts merchant, date, total, tax, currency and line items, picks a category, and records the expense in a per-category ledger. The original file is saved to `Expense Receipts/` in the user's own Google Drive.
 
 The whole stack runs on the **Cloudflare Workers Free plan** ($0/month target).
 

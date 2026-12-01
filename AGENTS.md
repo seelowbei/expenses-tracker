@@ -4,7 +4,7 @@ Instructions for coding agents (Codex, Claude Code, others). This file is the so
 
 ## Project
 
-Receipt-to-ledger expense tracker on the **Cloudflare Workers Free plan**. One Worker serves a static React SPA and a Hono API (`fetch` handler), runs AI extraction (`queue` handler), and re-enqueues receipts parked by the AI quota (`scheduled` handler, daily Cron Trigger at 00:05 UTC). D1 stores all structured data; receipt files live in each user's Google Drive. Built for two users; next is a public beta capped at 50.
+Receipt-to-ledger expense tracker on the **Cloudflare Workers Free plan**. One Worker serves a static React SPA and a Hono API (`fetch` handler), runs AI extraction (`queue` handler), and re-enqueues receipts parked by the AI quota (`scheduled` handler, daily Cron Trigger at 00:05 UTC). D1 stores all structured data; receipt files live in each user's Google Drive. Built for two users; next is a public beta capped at 5.
 
 The design is in `documents/Expense Tracker — Technical Spec.md`. Read the relevant section before implementing anything; it defines the schema, flows, API, prompt, Zod schema and failure handling. If the code and spec disagree, stop and ask rather than silently picking one.
 

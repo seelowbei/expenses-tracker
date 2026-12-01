@@ -60,7 +60,7 @@ For production, use the production OAuth client and `expenses.cellow.space`. `ap
 ```bash
 pulumi config set --secret ownerEmail owner@example.com -s staging
 pulumi config set --secret blockedEmails first@example.com,second@example.com -s staging   # only if needed
-pulumi config set maxUsers 5 -s staging             # production: 5 until B5.6, then 50
+pulumi config set maxUsers 5 -s staging             # production: also 5
 pulumi config set dailyUploadLimit 5 -s staging
 ```
 
