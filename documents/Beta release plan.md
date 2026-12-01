@@ -1,6 +1,6 @@
 # Public beta release plan (50 users)
 
-Status: planned, Nov 30, 2026. D1–D10 decided. Task status is in the overview.
+Status: planned, Nov 30, 2026. D1–D16 decided. Task status is in the overview.
 
 ## Rules
 
@@ -16,7 +16,7 @@ Status: planned, Nov 30, 2026. D1–D10 decided. Task status is in the overview.
 | Owner | The account matching `OWNER_EMAIL` has no daily limit. The 3-retry cap and Workers AI's daily quota still apply |
 | Account deletion | Removes all D1 data, revokes Google access, keeps Drive files |
 
-## Decisions (D1–D5: Nov 30, 2026; D6–D10: Dec 1, 2026)
+## Decisions (D1–D5: Nov 30, 2026; D6–D16: Dec 1, 2026)
 
 | # | Question | Decision |
 | --- | --- | --- |
@@ -30,6 +30,12 @@ Status: planned, Nov 30, 2026. D1–D10 decided. Task status is in the overview.
 | D8 | Revoke Google's grant on `drive_scope_missing` or `no_refresh_token`? | No: the person is likely to try again, and nothing from the grant is stored |
 | D9 | Tell a new person the beta is full before Google's consent screen? | No: the check stays after Google, with no public notice or endpoint. The refused grant is revoked, best effort |
 | D10 | Must a blocked user always see the reason mid-session? | No: if requests race, the page may show no reason until the next sign-in. Access is cut off either way |
+| D11 | An upload takes over 2 minutes and the same file is sent again. Which wins? | The newer. The older gets `409 duplicate_receipt` and uses no slot; if its file reached Drive, it stays there with no receipt linked to it |
+| D12 | Which day does an upload that crosses midnight use? | The day it is accepted, not the day it started |
+| D13 | Which refusal is shown when both limits are reached? | `retry_limit_reached`: waiting does not lift it |
+| D14 | What does the upload card show the owner, and at a limit of 0? | The owner sees no slots line. At 0: "Uploads and retries are turned off for now." |
+| D15 | What if refreshing `/api/me` fails? | The page stays open with the last known slots, so a batch is not cut off. The server still enforces the limits |
+| D16 | Uploads the old Worker accepts after migration `0004` runs? | Accepted as is: they use no slot, and a later `drive_file_missing` re-upload counts as a first upload. No second backfill |
 
 ## Design
 
