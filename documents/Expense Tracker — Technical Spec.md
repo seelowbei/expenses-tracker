@@ -372,6 +372,10 @@ Usage is recorded in `usage_events`: `id`, `user_id` (cascade), `receipt_id` (se
 
 Deletion starts from the account menu. The dialog lists what goes and what stays, links to the Drive folder, exports any date range as CSV (one request per range, so it never claims to have exported everything) and requires typing DELETE. It first checks that the signed-in account is still the one it was opened for, since another tab may have switched accounts. A lost or failed response is checked against `/api/me` and never reported as a success.
 
+**Privacy and terms.** `/privacy` and `/terms` are static assets (`web/privacy.html`, `web/terms.html`): no script, no Worker request, readable signed out, linked from every page of the app. Update them in the same change as anything they describe: data stored, scopes, logging, AI processing, retention, deletion, limits.
+
+The sign-in page and the terms say that accounts and daily uploads are limited, without numbers: no page or endpoint publishes the cap or the number of accounts, and signed-in users see their own daily limit. Asset paths are case-sensitive, so the SPA, which is served for `/Privacy`, redirects such paths to the exact one. The privacy page commits to Google's Limited Use requirements: using Google user data in a new way needs notice and consent first.
+
 **Google projects.** Production keeps the current project, because `drive.file` access belongs to the project and moving it would lose existing receipt files. Staging and local use a second project whose consent screen stays in Testing.
 
 ### Ledger CSV export (November 19, 2026)
@@ -493,11 +497,11 @@ Expected cost is $0/month. Workers AI's 10,000 neurons/day is the cap that will 
 | Drive 429 / 5xx | Retry with backoff of 30 s, 2 min, 10 min, then `failed` (the consumer sets it on the last delivery) |
 | Queue send fails at upload (e.g. Queues daily ops) | The file is already in Drive, so the receipt is parked like an AI-quota park (`error='queue_unavailable'`) and the upload still returns `202`; the cron sends it. The cron also re-sends any receipt `queued` for longer than the queue's 24 h retention. |
 | Invalid LLM JSON twice | No ledger entry. Receipt `needs_review` with `error='invalid_output'`; the review form is pre-filled from the fields that did parse, and the entry is created when the user saves. `ledger_entries` keeps its `NOT NULL` columns. |
-| Error 1027 (daily requests) | SPA shows a "service busy, try later" banner; uploads are not lost because the browser keeps the file until a 202 |
+| Error 1027 (daily requests) | Cloudflare answers for the Worker: 429 on `run_worker_first` routes, with no JSON `error`. The SPA recognises that (or a body naming 1027), not other network or server errors, and shows a "service busy, try later" banner until the Worker answers again. Nothing ran, so nothing is reported as saved and nobody is signed out. Uploads are not lost: the batch stops and the page keeps the unsent files behind a "Send again" button. Static pages still load; `/auth/*` navigations show Cloudflare's page |
 
 **Upgrade trigger:** move to Workers Paid ($5/month) when neurons regularly exceed about 8,000/day or CPU errors appear. Paid adds $0.011 per 1,000 neurons beyond the free allocation and up to 5 min CPU. Daily neurons come from `ai_usage` (`SUM(neurons_est)` per UTC day), checked against the Workers AI dashboard now and then because `neurons_est` is an estimate.
 
-**Optional quota guard:** before an AI call, the consumer can read today's `SUM(neurons_est)` and, above about 9,500, park the receipt as in "Workers AI quota exhausted" above instead of making a call that will fail.
+**Quota guard (beta):** before any Drive or AI call, the consumer reads `SUM(neurons_est)` for the current UTC day over all users, the owner included. At 9,500 or more it parks the receipt as in "Workers AI quota exhausted" above, using no slot. The owner's receipts are never parked by it, and users never see the sum. It is an estimate that can read low (deleted accounts, calls in progress or without token counts, and staging or local use of the same account's quota) and concurrent consumers can overshoot it, so the quota error stays the backstop.
 
 Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/limits) · [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Queues pricing](https://developers.cloudflare.com/queues/pricing/) · [Markdown conversion](https://developers.cloudflare.com/workers-ai/features/markdown-conversion/)
 

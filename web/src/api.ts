@@ -1,6 +1,7 @@
 import type { ReviewCreate, ReviewDetail, ReceiptPage } from "../../worker/src/contracts/review";
 // Typed calls to the Worker API. Same origin, so the session cookie and Origin header come for free.
 import { ApiError } from "./api-error";
+import { send } from "./request";
 import { nullIfSignedOut } from "./session-notice";
 export { ApiError } from "./api-error";
 import type { AccountDelete, AccountDeleted } from "../../worker/src/contracts/account";
@@ -35,11 +36,9 @@ export interface Receipt {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { credentials: "same-origin", ...init });
+  const res = await send(path, init);
   if (res.status === 204) return undefined as T;
-  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok) throw new ApiError(res.status, typeof body.error === "string" ? body.error : `http_${res.status}`, body);
-  return body as T;
+  return (await res.json().catch(() => ({}))) as T;
 }
 
 /** null when signed out. Any other 401 (e.g. account_blocked) is thrown, so its reason reaches the user. */
@@ -66,11 +65,7 @@ export function listLedger(filters: LedgerFilters, cursor?: string, signal?: Abo
 export async function exportLedgerCsv(filters: LedgerFilters): Promise<{ blob: Blob; filename: string }> {
   const query = new URLSearchParams({ from: filters.from, to: filters.to });
   if (filters.category) query.set("category", filters.category);
-  const res = await fetch(`/api/ledger/export?${query}`, { credentials: "same-origin" });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    throw new ApiError(res.status, typeof body.error === "string" ? body.error : `http_${res.status}`, body);
-  }
+  const res = await send(`/api/ledger/export?${query}`);
   const filename = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "ledger.csv";
   return { blob: await res.blob(), filename };
 }
@@ -106,11 +101,7 @@ export const deleteLedgerEntry = (id: string, updatedAt: string, signal?: AbortS
   });
 
 export async function getReceiptFile(id: string, signal?: AbortSignal): Promise<Blob> {
-  const res = await fetch(`/api/receipts/${encodeURIComponent(id)}/file`, { credentials: "same-origin", cache: "no-store", signal });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({})) as Record<string, unknown>;
-    throw new ApiError(res.status, typeof body.error === "string" ? body.error : `http_${res.status}`);
-  }
+  const res = await send(`/api/receipts/${encodeURIComponent(id)}/file`, { cache: "no-store", signal });
   if (!["image/jpeg", "image/png", "application/pdf"].includes(res.headers.get("Content-Type") ?? "")) throw new ApiError(415, "unsupported_type");
   return res.blob();
 }

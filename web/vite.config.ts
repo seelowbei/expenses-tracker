@@ -7,5 +7,11 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   // heic-to (libheif wasm, ~3 MB) is a lazy chunk fetched only when a HEIC file is picked.
-  build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 3500 },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 3500,
+    // privacy.html and terms.html are static pages without scripts, served as /privacy and /terms.
+    rolldownOptions: { input: ["index.html", "privacy.html", "terms.html"] },
+  },
 });

@@ -8,7 +8,7 @@ import { accessPolicy } from "../auth/access-policy";
 import { categoriesFor, categoryIdFor, categorySlugs } from "../db/categories";
 import type { Db } from "../db/client";
 import { ledgerEntries, receipts, users, type Receipt } from "../db/schema";
-import { insertUsage, usageRows } from "../db/usage";
+import { insertUsage, neuronsUsed, usageRows } from "../db/usage";
 import { userExists } from "../db/users";
 import { clearAccessToken, DriveDisconnectedError, withDrive } from "../drive/access";
 import { DriveError, DriveFileTooLargeError } from "../drive/client";
@@ -16,7 +16,7 @@ import { MAX_UPLOAD_BYTES } from "../lib/sniff";
 import type { Bindings } from "../env";
 import { log } from "../lib/log";
 import { ReceiptMessage } from "./message";
-import { MAX_DELIVERIES, nextParkTime, retryDelaySeconds } from "./timing";
+import { aiQuotaDay, MAX_DELIVERIES, nextParkTime, retryDelaySeconds } from "./timing";
 
 export interface PipelineDeps {
   db: Db;
@@ -47,6 +47,9 @@ export type PipelineError =
 
 const ACK: Outcome = { action: "ack" };
 const LOCALE = "en-SG";
+
+/** Out of Workers AI's 10,000 a day. Non-owner receipts wait from here on, leaving the rest for calls in progress and the owner. */
+export const NEURON_GUARD = 9_500;
 
 /** Failures worth another delivery. Everything else is final on the first try. */
 type Transient = "ai_error" | "drive_unavailable" | "drive_error" | "internal_error";
@@ -133,9 +136,23 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
 
   // Blocked: parked before any Drive or AI call. The cron leaves a blocked user's receipts parked, and sends
   // this one again on its first run after the user is unblocked.
-  if (accessPolicy(deps.env).isBlocked(user.email)) {
+  const policy = accessPolicy(deps.env);
+  if (policy.isBlocked(user.email)) {
     await finish({ status: "queued", error: "account_blocked", retryAfter: nextParkTime(now()) });
     return ACK;
+  }
+
+  // Neuron guard: parked like a used-up quota, before any Drive or AI call. Concurrent consumers can overshoot it a
+  // little and the sum can read low, so the quota error below stays the backstop.
+  // One clock reading: across midnight UTC, yesterday's sum must not park the receipt until tomorrow's cron.
+  if (!policy.isOwner(user.email)) {
+    const at = now();
+    const used = await neuronsUsed(db, aiQuotaDay(at)).get();
+    if (used && used.neurons >= NEURON_GUARD) {
+      log("neuron_guard", { receiptId: receipt.id });
+      await finish({ status: "queued", error: "ai_quota", retryAfter: nextParkTime(at) });
+      return ACK;
+    }
   }
 
   // 1. The file, from the user's Drive.
