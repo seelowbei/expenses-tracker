@@ -7,9 +7,16 @@ export interface AccessPolicy {
   isOwner(email: string): boolean;
   /** Accounts that may exist before this new one is refused; null: never refused (the owner). */
   signupCap(email: string): number | null;
+  /** Upload and retry slots per Singapore day; null: no daily limit (the owner). */
+  dailyLimit(email: string): number | null;
 }
 
 export function accessPolicy(env: BetaBindings): AccessPolicy {
-  const { isBlocked, isOwner, maxUsers } = parseBetaConfig(env);
-  return { isBlocked, isOwner, signupCap: (email) => (isOwner(email) ? null : maxUsers) };
+  const { isBlocked, isOwner, maxUsers, dailyUploadLimit } = parseBetaConfig(env);
+  return {
+    isBlocked,
+    isOwner,
+    signupCap: (email) => (isOwner(email) ? null : maxUsers),
+    dailyLimit: (email) => (isOwner(email) ? null : dailyUploadLimit),
+  };
 }

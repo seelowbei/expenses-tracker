@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { driveFileName, MAX_DIRECT_UPLOAD_BYTES, STALE_UPLOAD_MS } from "../src/api/receipts";
+import { driveFileName, MAX_DIRECT_UPLOAD_BYTES } from "../src/api/receipts";
+import { STALE_UPLOAD_MS } from "../src/db/allowance";
 import { sha256Hex } from "../src/lib/encoding";
 import { validateSession } from "../src/auth/session";
 import { receipts, users } from "../src/db/schema";

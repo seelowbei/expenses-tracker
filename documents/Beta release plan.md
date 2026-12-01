@@ -96,7 +96,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B1.4 | Revoke Google access when a sign-in is refused | B0.3 | Done |
 | B1.5 | Messages for a full beta and blocked accounts | B0.3 | Done |
 | B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | Done |
-| B2.2 | 5 slots a day on uploads, owner unlimited | B1.1 | To do |
+| B2.2 | 5 slots a day on uploads, owner unlimited | B1.1 | Done |
 | B2.3 | 3 manual retries per receipt, each using a slot | B1.1 | To do |
 | B2.4 | Show slots left and the midnight SGT reset | B1.1 | To do |
 | B3.1 | `DELETE /api/me`; re-registration blocked until midnight SGT | B1.2, B1.4 | To do |
@@ -140,7 +140,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 - [x] **B2.1** Migration 0004 (`usage_events`, indexes on `user_id, day` and `receipt_id, kind`, backfill) and a pure Singapore-day helper.
   *Done when:* tests cover 15:59:59Z and 16:00:00Z.
-- [ ] **B2.2** Enforce in `POST /api/receipts`.
+- [x] **B2.2** Enforce in `POST /api/receipts`.
   *Done when:* tests cover the fifth and sixth upload, parallel uploads, Drive failure, crashed upload, duplicate, `drive_file_missing` re-upload counted as a retry, entry deletion, midnight reset, owner, and isolation between users.
 - [ ] **B2.3** Enforce in `POST /api/receipts/:id/retry`, and show both errors in the UI.
   *Done when:* tests cover the third and fourth retry, retry with no slot left, retry the next day, double click, the owner, and that queue redeliveries and quota parking use nothing.

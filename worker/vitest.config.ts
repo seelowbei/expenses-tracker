@@ -20,6 +20,7 @@ export default defineConfig(async () => {
             DEFAULT_CURRENCY: "SGD",
             // Room for every test file's sign-ins; the cap itself is tested with explicit values.
             MAX_USERS: "1000",
+            DAILY_UPLOAD_LIMIT: "5",
             GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
             GOOGLE_CLIENT_SECRET: "test-client-secret",
             // 32 zero bytes / 32 0x01 bytes, base64. Test-only keys.

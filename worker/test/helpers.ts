@@ -111,7 +111,7 @@ function passThrough<T extends object>(target: T, prop: PropertyKey) {
 }
 
 function hookedStatement(stmt: D1PreparedStatement, before: () => Promise<void>): D1PreparedStatement {
-  return new Proxy(stmt, {
+  const proxy = new Proxy(stmt, {
     get(target, prop) {
       if (prop === "bind") return (...values: unknown[]) => hookedStatement(target.bind(...values), before);
       if (RUN_METHODS.has(prop)) {
@@ -124,9 +124,13 @@ function hookedStatement(stmt: D1PreparedStatement, before: () => Promise<void>)
       return passThrough(target, prop);
     },
   });
+  hooks.set(proxy, { stmt, before });
+  return proxy;
 }
 
-/** The test D1 database, but `before` runs just before any statement whose SQL matches `sql` executes. */
+const hooks = new WeakMap<D1PreparedStatement, { stmt: D1PreparedStatement; before: () => Promise<void> }>();
+
+/** The test D1 database, but `before` runs just before any statement whose SQL matches `sql` executes (for a batch, before the batch). */
 export function d1WithHook(sql: RegExp, before: () => Promise<void>): D1Database {
   return new Proxy(env.DB, {
     get(target, prop) {
@@ -134,6 +138,12 @@ export function d1WithHook(sql: RegExp, before: () => Promise<void>): D1Database
         return (query: string) => {
           const stmt = target.prepare(query);
           return sql.test(query) ? hookedStatement(stmt, before) : stmt;
+        };
+      }
+      if (prop === "batch") {
+        return async (stmts: D1PreparedStatement[]) => {
+          for (const stmt of stmts) await hooks.get(stmt)?.before();
+          return target.batch(stmts.map((stmt) => hooks.get(stmt)?.stmt ?? stmt));
         };
       }
       return passThrough(target, prop);
