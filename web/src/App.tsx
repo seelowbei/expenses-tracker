@@ -124,14 +124,31 @@ function Footer({ newTab }: { newTab: boolean }) {
   );
 }
 
+/**
+ * "At most": fixed ceilings that stay true where an environment allows less (MAX_USERS, DAILY_UPLOAD_LIMIT). The real
+ * values are not published; a signed-in user sees their own limit. Keep in step with web/terms.html.
+ */
 function SignIn() {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
+    <main className="flex flex-1 flex-col items-center justify-center gap-5 py-4">
       <img src="/logo.svg" alt="" className="size-16" />
-      <p className="muted max-w-sm">Upload receipts; they're saved to your Google Drive and added to your ledger.</p>
+      <p className="max-w-md text-center">
+        Upload a photo or PDF of a receipt. It's saved to your Google Drive, read by AI, and added to your expense ledger, where you can review, edit and export it.
+      </p>
+      <section aria-labelledby="beta-heading" className="card w-full max-w-md text-sm">
+        <h2 id="beta-heading" className="font-semibold">Public beta</h2>
+        <ul className="mt-2 list-disc space-y-1.5 pl-5">
+          <li>Limited to at most 50 accounts, so there may not be a place free.</li>
+          <li>At most 5 uploads and retries a day, counted together. They reset at midnight Singapore time.</li>
+          <li>AI can misread a receipt. Check every entry before you rely on it.</li>
+        </ul>
+      </section>
       <a href="/auth/google" className="btn btn-primary px-5">
         Sign in with Google
       </a>
+      <p className="muted max-w-md text-center text-xs">
+        Please read the <a href="/terms" className="link">terms</a> and the <a href="/privacy" className="link">privacy page</a>, which says what is stored and what AI processes, before signing in.
+      </p>
     </main>
   );
 }
