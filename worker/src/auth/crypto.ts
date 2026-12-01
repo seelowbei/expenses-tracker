@@ -1,5 +1,5 @@
 // Refresh-token encryption (AES-GCM) and HMAC-signed cookie values. Pure Web Crypto.
-import { fromBase64, fromBase64Url, randomBytes, toBase64, toBase64Url } from "../lib/encoding";
+import { fromBase64, fromBase64Url, randomBytes, toBase64, toBase64Url, toHex } from "../lib/encoding";
 
 export class TokenCryptoError extends Error {
   readonly code = "token_decrypt_failed";
@@ -7,6 +7,7 @@ export class TokenCryptoError extends Error {
 
 const aesKeys = new Map<string, Promise<CryptoKey>>();
 const hmacKeys = new Map<string, Promise<CryptoKey>>();
+const deletedAccountKeys = new Map<string, Promise<CryptoKey>>();
 
 function decodeKey(secretB64: string, what: string): Uint8Array {
   let raw: Uint8Array;
@@ -87,4 +88,25 @@ export async function verifySignedValue(secretB64: string, value: string): Promi
   } catch {
     return null;
   }
+}
+
+/** HKDF from SESSION_SECRET, so this key is unrelated to the one that signs cookies. */
+function deletedAccountKey(secretB64: string): Promise<CryptoKey> {
+  let key = deletedAccountKeys.get(secretB64);
+  if (!key) {
+    const raw = decodeKey(secretB64, "SESSION_SECRET");
+    const info = new TextEncoder().encode("expense-tracker/deleted-account/v1");
+    key = crypto.subtle
+      .importKey("raw", raw, "HKDF", false, ["deriveKey"])
+      .then((base) => crypto.subtle.deriveKey(
+        { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info }, base, { name: "HMAC", hash: "SHA-256", length: 256 }, false, ["sign"],
+      ));
+    deletedAccountKeys.set(secretB64, key);
+  }
+  return key;
+}
+
+/** Keyed hash of a Google subject for `deleted_accounts`, hex. Not reversible or guessable without the secret. */
+export async function deletedAccountHash(secretB64: string, googleSub: string): Promise<string> {
+  return toHex(await crypto.subtle.sign("HMAC", await deletedAccountKey(secretB64), new TextEncoder().encode(googleSub)));
 }

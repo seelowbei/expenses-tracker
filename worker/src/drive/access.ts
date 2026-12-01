@@ -23,6 +23,10 @@ export function cacheAccessToken(userId: string, token: string, expiresInSec: nu
   tokenCache.set(userId, { token, expiresAt: now + expiresInSec * 1000 - EXPIRY_MARGIN_MS });
 }
 
+export function clearAccessToken(userId: string): void {
+  tokenCache.delete(userId);
+}
+
 export function clearAccessTokenCache(): void {
   tokenCache.clear();
 }

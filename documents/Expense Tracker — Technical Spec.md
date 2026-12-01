@@ -167,6 +167,12 @@ CREATE TABLE usage_events (
 );
 CREATE INDEX idx_usage_events_user_day ON usage_events(user_id, day);
 CREATE INDEX idx_usage_events_receipt_kind ON usage_events(receipt_id, kind);
+
+-- Accounts deleted today (see "Account deletion"). No user_id: a row outlives the account it came from.
+CREATE TABLE deleted_accounts (
+  sub_hash    TEXT PRIMARY KEY,              -- keyed hash of the Google subject, hex
+  expires_at  TEXT NOT NULL                  -- next Singapore midnight, ISO-8601 UTC
+);
 ```
 
 **Why one row per call:** a receipt can take an extraction call, a repair call, a PDF conversion, and further calls on queue retries. Per-call rows give per-receipt cost (`SUM … GROUP BY receipt_id`), daily neurons against the free cap (`SUM(neurons_est) … GROUP BY substr(created_at, 1, 10)`, UTC days match the quota reset), and repair and failure rates, without double counting. Tokens are stored alongside the estimate so neurons can be recomputed if Cloudflare changes its rates.
@@ -362,7 +368,7 @@ Usage is recorded in `usage_events`: `id`, `user_id` (cascade), `receipt_id` (se
 
 **Account deletion.** `DELETE /api/me` takes the strict body `{ "confirm": "DELETE" }`, with the usual session and Origin checks. One batch records the account in `deleted_accounts` and deletes the user; foreign keys cascade to everything else. The Worker then clears the cookie and cached access token and revokes the Google grant. A failed revoke does not undo the deletion and returns `googleRevoked: false`. Drive files stay with the user. An upload whose account has gone returns `401 account_deleted` and sends no message; a consumer in the same position acks.
 
-`deleted_accounts` holds `sub_hash` (an HMAC of the Google subject, keyed from `SESSION_SECRET` for this purpose only) and `expires_at` (the next Singapore midnight). Until then, signing up again is refused with `account_recently_deleted`, so deleting an account cannot reset the allowance. The daily cron purges expired rows.
+`deleted_accounts` holds `sub_hash` (an HMAC of the Google subject, keyed from `SESSION_SECRET` for this purpose only) and `expires_at` (the next Singapore midnight). Until then, signing up again is refused with `account_recently_deleted`, so deleting an account cannot reset the allowance. The check is a condition inside the insert that creates an account, so a sign-in already in progress when the account is deleted cannot recreate it, and a session is only stored while its user exists. The daily cron purges expired rows.
 
 **Google projects.** Production keeps the current project, because `drive.file` access belongs to the project and moving it would lose existing receipt files. Staging and local use a second project whose consent screen stays in Testing.
 

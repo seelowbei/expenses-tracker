@@ -13,7 +13,7 @@ import { devRoutes } from "./dev/routes";
 import { securityHeaders } from "./lib/security-headers";
 import type { Bindings } from "./env";
 import type { ReceiptMessage } from "./pipeline/message";
-import { runParkCron } from "./pipeline/cron";
+import { runDailyCron } from "./pipeline/cron";
 import { handleQueue } from "./pipeline/queue";
 
 const defaultDeps: AppDeps = { fetch: (input, init) => fetch(input, init) };
@@ -59,6 +59,6 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Bindings): Promise<void> {
-    await runParkCron(getDb(env.DB), env.RECEIPT_QUEUE, accessPolicy(env));
+    await runDailyCron(getDb(env.DB), env.RECEIPT_QUEUE, accessPolicy(env));
   },
 } satisfies ExportedHandler<Bindings, ReceiptMessage>;

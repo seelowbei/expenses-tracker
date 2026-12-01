@@ -143,6 +143,15 @@ export const usageEvents = sqliteTable(
   ],
 );
 
+/**
+ * Accounts deleted today: signing up again is refused until `expiresAt`, so deleting an account cannot reset the
+ * daily slots (spec, "Account deletion"). No user_id and no Google subject: it outlives the account it came from.
+ */
+export const deletedAccounts = sqliteTable("deleted_accounts", {
+  subHash: text("sub_hash").primaryKey(), // hex, deletedAccountHash()
+  expiresAt: text("expires_at").notNull(), // the next Singapore midnight, ISO-8601 UTC
+});
+
 export type User = typeof users.$inferSelect;
 export type Receipt = typeof receipts.$inferSelect;
 export type Category = typeof categories.$inferSelect;

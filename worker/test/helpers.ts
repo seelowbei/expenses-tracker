@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import type { Fetcher } from "../src/app-env";
 import { encryptToken } from "../src/auth/crypto";
 import { createSession, SESSION_COOKIE } from "../src/auth/session";
+import { STATE_COOKIE } from "../src/auth/routes";
 import { getDb, nowIso } from "../src/db/client";
 import { users } from "../src/db/schema";
 import type { Bindings } from "../src/env";
@@ -179,3 +180,42 @@ export function setCookies(res: Response): Map<string, string> {
 }
 
 export const cookieValue = (raw: string) => raw.split(";")[0]!.split("=").slice(1).join("=");
+
+/** Starts sign-in, then calls the callback with Google's answer. Returns the final response. */
+export async function signIn(google: ReturnType<typeof fakeGoogle>, start = "/auth/google", env: Partial<Bindings> = {}) {
+  const { app } = makeApp(google);
+  const request = requestWithEnv(app, env);
+  const res1 = await request(start);
+  if (res1.status !== 302) throw new Error(`/auth/google answered ${res1.status}`);
+  const location = new URL(res1.headers.get("Location")!);
+  const state = location.searchParams.get("state")!;
+  const stateCookie = setCookies(res1).get(STATE_COOKIE)!;
+  const res2 = await request(`/auth/google/callback?code=c0de&state=${state}&iss=https%3A%2F%2Faccounts.google.com`, {
+    headers: { Cookie: `${STATE_COOKIE}=${cookieValue(stateCookie)}` },
+  });
+  return { location, res: res2 };
+}
+
+/** Columns are looked up in the schema, so a table added later cannot be missed. */
+export async function tablesWithUserId(): Promise<string[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table' AND c.name = 'user_id' ORDER BY m.name",
+  ).all<{ name: string }>();
+  return results.map((r) => r.name);
+}
+
+/** Every row of every app table, as JSON text. */
+export async function dumpDatabase(): Promise<string> {
+  const { results } = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").all<{ name: string }>();
+  const rows = await Promise.all(results.map(async ({ name }) => (await env.DB.prepare(`SELECT * FROM "${name}"`).all()).results));
+  return JSON.stringify(rows);
+}
+
+/** Deletes the account the way another tab would: the real request, with Google's revoke faked. Returns its status. */
+export async function deleteAccountAs(cookie: string): Promise<number> {
+  const google = fakeGoogle({ [REVOKE_URL]: () => new Response(null, { status: 200 }) });
+  const res = await makeApp(google).request("/api/me", {
+    method: "DELETE", headers: { Cookie: cookie, Origin: ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "DELETE" }),
+  });
+  return res.status;
+}

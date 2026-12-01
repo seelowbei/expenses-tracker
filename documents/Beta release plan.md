@@ -105,7 +105,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B2.2 | 5 slots a day on uploads, owner unlimited | B1.1 | Done |
 | B2.3 | 3 manual retries per receipt, each using a slot | B1.1 | Done |
 | B2.4 | Show slots left and the midnight SGT reset | B1.1 | Done |
-| B3.1 | `DELETE /api/me`; re-registration blocked until midnight SGT | B1.2, B1.4 | To do |
+| B3.1 | `DELETE /api/me`; re-registration blocked until midnight SGT | B1.2, B1.4 | Done |
 | B3.2 | Safe handling of uploads and extraction in progress | B1.2, B1.4 | To do |
 | B3.3 | Delete account screen with CSV export and typed confirmation | B1.2, B1.4 | To do |
 | B4.1 | Privacy and terms pages | – | To do |
@@ -154,7 +154,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 ### B3 — Account deletion (after B1.2 and B1.4)
 
-- [ ] **B3.1** `DELETE /api/me`, the D3 table and sign-in check, and purging expired hashes in the daily cron.
+- [x] **B3.1** `DELETE /api/me`, the D3 table and sign-in check, and purging expired hashes in the daily cron.
   *Done when:* no row for the user remains in any table, another user's rows are untouched, a revoke failure still deletes, re-registration is blocked until midnight, and the Drive write-once test still passes.
 - [ ] **B3.2** In-flight safety in upload and consumer, with tests that delete the account mid-request.
 - [ ] **B3.3** UI: account menu → Delete account. The dialog says what goes and what stays, offers CSV export and the Drive folder link, and requires typing DELETE. Success clears all cached data, including in other tabs on their next request.

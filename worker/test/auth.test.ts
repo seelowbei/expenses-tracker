@@ -9,24 +9,9 @@ import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/sess
 import { sessions, users } from "../src/db/schema";
 import type { Bindings } from "../src/env";
 import { clearAccessTokenCache } from "../src/drive/access";
-import { ALL_SCOPES, cookieValue, d1WithHook, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, REVOKE_URL, seedUser, setCookies, TOKEN_URL, tokenResponse } from "./helpers";
+import { ALL_SCOPES, cookieValue, d1WithHook, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, REVOKE_URL, seedUser, setCookies, signIn, TOKEN_URL, tokenResponse } from "./helpers";
 
 beforeEach(() => clearAccessTokenCache());
-
-/** Starts sign-in, then calls the callback with Google's answer. Returns the final response. */
-async function signIn(google: ReturnType<typeof fakeGoogle>, start = "/auth/google", env: Partial<Bindings> = {}) {
-  const { app } = makeApp(google);
-  const request = requestWithEnv(app, env);
-  const res1 = await request(start);
-  expect(res1.status).toBe(302);
-  const location = new URL(res1.headers.get("Location")!);
-  const state = location.searchParams.get("state")!;
-  const stateCookie = setCookies(res1).get(STATE_COOKIE)!;
-  const res2 = await request(`/auth/google/callback?code=c0de&state=${state}&iss=https%3A%2F%2Faccounts.google.com`, {
-    headers: { Cookie: `${STATE_COOKIE}=${cookieValue(stateCookie)}` },
-  });
-  return { location, res: res2 };
-}
 
 describe("GET /auth/google", () => {
   it("redirects to Google with exact scopes, PKCE S256 and offline access", async () => {
