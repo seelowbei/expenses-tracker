@@ -158,7 +158,7 @@ Worker tests run inside the Workers runtime via `@cloudflare/vitest-plugin` and 
 CI runs tests, builds the SPA and Worker bundle, applies D1 migrations (`--remote`), then runs `pulumi up` on `infrastructure/services` for the target stack. `infrastructure/foundation` is applied manually. Details: [`infrastructure/README.md`](./infrastructure/README.md).
 
 - **Migrations are additive only** in the same release as the code (new tables, nullable columns). Drop or rename only in a later release.
-- **Rollback:** re-run the Deploy run of the previous release. Emergency: `wrangler rollback --name <worker>` (`expense-tracker-staging` or `expense-tracker`), then redeploy through CI. Restore D1 with `wrangler d1 time-travel` if a migration goes wrong.
+- **Rollback:** re-run the Deploy run of the previous release, but once production's consent screen is public, **never** go back to `v0.2.1` or earlier, which have no user cap or blocking. Use the [kill switch](./infrastructure/README.md#kill-switch-public-beta) instead. Emergency, with the same limit: `wrangler rollback --name <worker>` (`expense-tracker-staging` or `expense-tracker`), then redeploy through CI. Restore D1 with `wrangler d1 time-travel` if a migration goes wrong.
 
 ## Free-plan limits
 
