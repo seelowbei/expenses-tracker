@@ -25,6 +25,7 @@ describe.each([["privacy", privacy as string], ["terms", terms as string]])("%s 
 
 it("the privacy page states Limited Use and does not rule out notice of a new use", () => {
   expect(privacy).toMatch(/adheres to the <a href="https:\/\/developers\.google\.com\/terms\/api-services-user-data-policy"[^>]*>Google API Services User Data Policy<\/a>, including its <strong>Limited Use<\/strong>/);
+  expect(privacy).toMatch(/operator does not read your receipts or ledger unless you agree/);
   expect(privacy).not.toMatch(/does not send notices of changes/);
 });
 

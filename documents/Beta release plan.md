@@ -45,7 +45,7 @@ Status: planned, Nov 30, 2026. D1–D30 decided. Task status is in the overview.
 | D23 | The account is deleted after the last check before the first AI call? | That call and its repair call may still run. Nothing from them is stored |
 | D24 | How do the public pages name the operator? | As the owner of the GitHub repository `seelowbei/expenses-tracker` |
 | D25 | How can people make contact? | The public issue tracker for now. A private channel is added before B5.5 (B5.7) |
-| D26 | State Google's Limited Use compliance? | Yes, on the privacy page. Using Google user data in a new way needs notice and consent first |
+| D26 | State Google's Limited Use compliance? | Yes, on the privacy page. Using Google user data in a new way needs notice and consent first. The operator reads receipts or ledgers only with consent for specific data, for security, or if the law requires it |
 | D27 | Show the 50 and 5 on the sign-in page and terms? | No: they say only that accounts and daily uploads are limited |
 | D28 | `/Privacy` and `/Terms` with capitals? | The SPA redirects them to the exact path |
 | D29 | Clicking Sign in during Error 1027? | Accepted: Cloudflare's own page shows |
