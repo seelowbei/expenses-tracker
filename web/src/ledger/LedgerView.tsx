@@ -2,8 +2,10 @@ import type { LedgerDetail } from "../../../worker/src/contracts/ledger";
 import { EntryEditor } from "./EntryEditor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, exportLedgerCsv, listCategories, listLedger, type LedgerSummary } from "../api";
+import { ApiError, listCategories, listLedger, type LedgerSummary } from "../api";
 import { EntryDetail } from "./EntryDetail";
+import { downloadLedgerCsv } from "./export";
+import { exportErrorMessage } from "./export-error";
 import { formatMoney, localDate, localMonth, monthLabel, monthRange, presetRange, rangeLabel, shiftMonth, type RangePreset } from "./format";
 import { ChevronIcon, DownloadIcon, RefreshIcon } from "./icons";
 import { clearSession } from "../query-client";
@@ -52,18 +54,10 @@ export function LedgerView({ account, onReviewed }: { account: string; onReviewe
   const exportCsv = async () => {
     setExporting(true); setExportError("");
     try {
-      const { blob, filename } = await exportLedgerCsv(filters);
-      const url = URL.createObjectURL(blob);
-      const link = Object.assign(document.createElement("a"), { href: url, download: filename });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      await downloadLedgerCsv(filters);
     } catch (e) {
       if (isSignedOut(e)) { clearSession(qc, e); return; }
-      const code = e instanceof ApiError ? e.code : "";
-      setExportError(code === "export_too_large" ? "Too many entries to export at once. Choose a shorter range or one category."
-        : code === "invalid_filters" ? "Choose a valid date range covering no more than 12 calendar months."
-          : code === "amount_out_of_range" ? "An amount is too large to export safely. Try a narrower date range."
-            : "Couldn't export your ledger. Try again.");
+      setExportError(exportErrorMessage(e));
     } finally { setExporting(false); }
   };
   const groups = new Map<string, { name: string; entries: LedgerSummary[] }>();

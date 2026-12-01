@@ -7,9 +7,10 @@ import type { AppDeps } from "../app-env";
 import { accessPolicy } from "../auth/access-policy";
 import { categoriesFor, categoryIdFor, categorySlugs } from "../db/categories";
 import type { Db } from "../db/client";
-import { aiUsage, ledgerEntries, receipts, users, type Receipt } from "../db/schema";
-import { usageRows } from "../db/usage";
-import { DriveDisconnectedError, withDrive } from "../drive/access";
+import { ledgerEntries, receipts, users, type Receipt } from "../db/schema";
+import { insertUsage, usageRows } from "../db/usage";
+import { userExists } from "../db/users";
+import { clearAccessToken, DriveDisconnectedError, withDrive } from "../drive/access";
 import { DriveError, DriveFileTooLargeError } from "../drive/client";
 import { MAX_UPLOAD_BYTES } from "../lib/sniff";
 import type { Bindings } from "../env";
@@ -87,6 +88,13 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
   // A redelivery may claim while an older delivery is still awaiting I/O. Only the latest
   // claim may finish, but all deliveries still record the AI calls they actually made.
   const scope = and(eq(receipts.id, receipt.id), eq(receipts.userId, user.id), eq(receipts.attempts, receipt.attempts));
+  // The account was deleted while this delivery was running: nothing was written, and the message is acked.
+  const accountDeleted = (): Outcome => {
+    log("account_deleted_in_flight", { receiptId: receipt.id });
+    clearAccessToken(user.id); // this delivery may have cached one after the deletion cleared it
+    return ACK;
+  };
+
   const finish = async (
     set: Partial<Receipt>,
     extra: { result?: ExtractResult; ledger?: BatchItem<"sqlite"> } = {},
@@ -97,10 +105,14 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
     // One batch: ai_usage rows are never lost when the status update or ledger insert is written, and vice versa.
     const [updated] = await db.batch([
       update,
-      ...(usage.length ? [db.insert(aiUsage).values(usage)] : []),
+      ...usage.map((row) => insertUsage(db, row)),
       ...(extra.ledger ? [extra.ledger] : []),
     ]);
     if (!updated.length) {
+      if (!(await userExists(db, user.id))) {
+        accountDeleted();
+        return false;
+      }
       log("receipt_superseded", { receiptId: receipt.id, attempt: receipt.attempts });
       return false;
     }
@@ -141,6 +153,8 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
   }
 
   // 2. Extraction (one call + at most one repair), with the user's categories and currency.
+  // Not for an account that has just been deleted: its receipt must not go to the model.
+  if (!(await userExists(db, user.id))) return accountDeleted();
   const cats = await categoriesFor(db, user.id);
   const input: ReceiptInput =
     receipt.mimeType === "application/pdf"

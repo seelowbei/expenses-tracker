@@ -2,12 +2,16 @@ import { skipToken, useMutation, useQuery, useQueryClient, type UseQueryResult }
 import { useEffect, useRef, useState } from "react";
 import type { ReceiptListItem } from "../../worker/src/contracts/review";
 import { DAILY_LIMIT_REACHED, isDailyLimit, msToReset, NOT_SENT, retryMessage, slotsText } from "./allowance";
-import { ApiError, getMe, listReceipts, logout, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
+import { AccountMenu } from "./account/AccountMenu";
+import { DeleteAccountDialog } from "./account/DeleteAccountDialog";
+import { DeletedNotice } from "./account/DeletedNotice";
+import type { DeletionResult } from "./account/deletion";
+import { ApiError, getMe, listReceipts, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
 import { prepareFile, PrepareError } from "./prepare";
 import { ReviewInbox } from "./ledger/ReviewInbox";
 import { LedgerView } from "./ledger/LedgerView";
-import { clearSession, NOTICE_KEY } from "./query-client";
-import { isSignedOut, signInNotice, uploadNotice } from "./session-notice";
+import { clearDeletedAccount, clearSession, NOTICE_KEY } from "./query-client";
+import { DELETE_SIGNED_OUT, isSignedOut, sessionNotice as noticeFor, signInNotice, uploadNotice } from "./session-notice";
 
 function takeUrlError(): string | null {
   const url = new URL(window.location.href);
@@ -23,8 +27,13 @@ export function App() {
   const [urlNotice] = useState(takeUrlError);
   // Written by clearSession when a 401 carries a reason.
   const { data: sessionNotice } = useQuery<string>({ queryKey: NOTICE_KEY, queryFn: skipToken, staleTime: Infinity });
-  const [uploadEnded, setUploadEnded] = useState<string | null>(null);
-  const notice = sessionNotice || uploadEnded || urlNotice;
+  const [ended, setEnded] = useState<string | null>(null);
+  // The account being deleted, as it was when the dialog opened. Held here: polling may find the session gone, and
+  // drop the account's data, before the deletion itself answers.
+  const [deleting, setDeleting] = useState<{ me: Me; pending: boolean } | null>(null);
+  const [deleted, setDeleted] = useState<Extract<DeletionResult, { kind: "deleted" | "unconfirmed" }> | null>(null);
+  // While an account is deleted, its other requests fail as "signed out": true, but not what happened.
+  const notice = deleting?.pending || deleted ? null : sessionNotice || ended || urlNotice;
   const me = useQuery({
     queryKey: ["me"],
     queryFn: getMe,
@@ -39,8 +48,32 @@ export function App() {
   useEffect(() => {
     if (!me.data?.email) return;
     qc.setQueryData(NOTICE_KEY, "");
-    setUploadEnded(null);
+    setEnded(null);
+    setDeleted(null);
   }, [qc, me.data?.email]);
+
+  // Closes with its account, so it cannot come back when someone signs in again.
+  const staleDialog = deleting !== null && !deleting.pending && me.data?.email !== deleting.me.email;
+  useEffect(() => { if (staleDialog) setDeleting(null); }, [staleDialog]);
+
+  const onDeletion = (result: DeletionResult) => {
+    if (result.kind === "failed") {
+      setDeleting((d) => d && { ...d, pending: false });
+      // The dialog has gone with its account, so the message cannot be shown there.
+      if (qc.getQueryData<Me | null>(["me"])?.email !== deleting?.me.email) setEnded(result.message);
+      return;
+    }
+    setDeleting(null);
+    if (result.kind === "signed_out") {
+      clearSession(qc, result.error);
+      // A reason such as account_blocked is shown as it is.
+      setEnded(noticeFor(result.error) ?? DELETE_SIGNED_OUT);
+      return;
+    }
+    setEnded(null);
+    clearDeletedAccount(qc);
+    setDeleted(result);
+  };
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -48,7 +81,7 @@ export function App() {
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
           <img src="/logo.svg" alt="" className="size-8" />
           <h1 className="text-base font-semibold">Expense Tracker</h1>
-          {me.data && <Account me={me.data} />}
+          {me.data && <AccountMenu me={me.data} onDelete={() => setDeleting({ me: me.data!, pending: false })} />}
         </div>
       </header>
 
@@ -59,11 +92,16 @@ export function App() {
         </p>
       )}
 
+      {deleted && <DeletedNotice result={deleted} />}
+      {deleting && !staleDialog && (
+        <DeleteAccountDialog me={deleting.me} onPending={() => setDeleting({ ...deleting, pending: true })} onResult={onDeletion} onClose={() => setDeleting(null)} />
+      )}
+
       {me.isPending ? (
         <p className="text-sm text-slate-500">Loading…</p>
       ) : me.data ? (
         // Before isError: a failed refresh of the slots must not close the page in the middle of a batch.
-        <Home key={me.data.email} me={me.data} onSignedOut={setUploadEnded} />
+        <Home key={me.data.email} me={me.data} onSignedOut={setEnded} />
       ) : me.isError ? (
         <p className="text-sm text-red-600">Couldn't reach the server. Try again shortly.</p>
       ) : (
@@ -83,19 +121,6 @@ function SignIn() {
         Sign in with Google
       </a>
     </main>
-  );
-}
-
-function Account({ me }: { me: Me }) {
-  const qc = useQueryClient();
-  const out = useMutation({ mutationFn: logout, onSettled: () => clearSession(qc) });
-  return (
-    <div className="ml-auto flex items-center gap-3 text-sm">
-      <span className="muted hidden sm:inline">{me.name ?? me.email}</span>
-      <button onClick={() => out.mutate()} disabled={out.isPending} className="btn">
-        Sign out
-      </button>
-    </div>
   );
 }
 

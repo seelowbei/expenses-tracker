@@ -5,19 +5,22 @@ import { and, eq, exists, gte, isNotNull, isNull, lt, or, sql, type SQL } from "
 import { singaporeDay } from "../lib/singapore-day";
 import type { AllowedMime } from "../lib/sniff";
 import type { Db } from "./client";
-import { receipts, usageEvents, type Receipt } from "./schema";
+import { receipts, usageEvents, users, type Receipt } from "./schema";
 
 /** An `uploading` row older than this is treated as abandoned. A ≤ 5 MB Drive upload takes seconds. */
 export const STALE_UPLOAD_MS = 2 * 60 * 1000;
 export const MAX_RETRIES_PER_RECEIPT = 3;
 
-export type Refusal = "duplicate_receipt" | "retry_limit_reached" | "daily_limit_reached";
+/** `account_deleted`: the user was deleted while the request was running. */
+export type Refusal = "duplicate_receipt" | "retry_limit_reached" | "daily_limit_reached" | "account_deleted";
 
 export interface UploadFile {
   mimeType: AllowedMime;
   sizeBytes: number;
   sha256: string;
 }
+
+const account = (db: Db, userId: string) => db.select({ id: users.id }).from(users).where(eq(users.id, userId));
 
 const staleBefore = (now: Date) => new Date(now.getTime() - STALE_UPLOAD_MS).toISOString();
 
@@ -45,15 +48,17 @@ export async function countUsedSlots(db: Db, userId: string, now: Date): Promise
 /** Creates the `uploading` receipt, holding a slot. A duplicate is reported as one even with no slot left. */
 export async function startUpload(db: Db, userId: string, file: UploadFile, limit: number | null, now: Date):
   Promise<{ receipt: Receipt } | { refused: Refusal; receiptId?: string }> {
-  const [inserted, [existing]] = await db.batch([
+  const [inserted, [existing], [user]] = await db.batch([
     // Raw SELECT: Drizzle needs a table to select from. Columns follow the schema order.
     db.insert(receipts)
-      .select(sql`SELECT ${crypto.randomUUID()}, ${userId}, NULL, NULL, ${file.mimeType}, ${file.sizeBytes}, ${file.sha256}, 'uploading', 0, NULL, NULL, NULL, NULL, ${now.toISOString()} WHERE ${slotLeft(db, userId, limit, now)}`)
+      .select(sql`SELECT ${crypto.randomUUID()}, ${userId}, NULL, NULL, ${file.mimeType}, ${file.sizeBytes}, ${file.sha256}, 'uploading', 0, NULL, NULL, NULL, NULL, ${now.toISOString()} WHERE ${and(exists(account(db, userId)), slotLeft(db, userId, limit, now))}`)
       .onConflictDoNothing({ target: [receipts.userId, receipts.sha256] })
       .returning(),
     db.select({ id: receipts.id }).from(receipts).where(and(eq(receipts.userId, userId), eq(receipts.sha256, file.sha256))),
+    account(db, userId),
   ]);
   if (inserted[0]) return { receipt: inserted[0] };
+  if (!user) return { refused: "account_deleted" };
   // No slot, or an identical upload got there first (UNIQUE user_id, sha256).
   return existing ? { refused: "duplicate_receipt", receiptId: existing.id } : { refused: "daily_limit_reached" };
 }
@@ -76,15 +81,17 @@ export async function restartUpload(db: Db, userId: string, receiptId: string, f
     and(eq(receipts.status, "failed"), eq(receipts.error, "drive_file_missing")),
   );
   const retries = retriesUsed(db, userId, receiptId);
-  const [claimed, [state]] = await db.batch([
+  const [claimed, [state], [user]] = await db.batch([
     // created_at restarts with the attempt: it makes an in-flight upload look fresh, and identifies the attempt.
     db.update(receipts)
       .set({ status: "uploading", error: null, mimeType: file.mimeType, sizeBytes: file.sizeBytes, createdAt: now.toISOString(), driveFileId: null, driveLink: null })
       .where(and(owned, reusable, sql`${retries} < ${MAX_RETRIES_PER_RECEIPT}`, slotLeft(db, userId, limit, now)))
       .returning(),
     db.select({ retries: retries.as("retries") }).from(receipts).where(and(owned, reusable)),
+    account(db, userId),
   ]);
   if (claimed[0]) return { receipt: claimed[0] };
+  if (!user) return { refused: "account_deleted" };
   if (!state) return { refused: "duplicate_receipt" };
   return { refused: state.retries >= MAX_RETRIES_PER_RECEIPT ? "retry_limit_reached" : "daily_limit_reached" };
 }
@@ -95,12 +102,13 @@ const attempt = (r: Receipt) =>
 
 /**
  * The file is in Drive: sets `queued` and records the slot, together. The slot belongs to the day the upload was
- * accepted. False when another attempt has taken the receipt over.
+ * accepted. Superseded: another attempt has taken the receipt over.
  */
-export async function acceptUpload(db: Db, r: Receipt, drive: { id: string; link: string }, now: Date): Promise<boolean> {
+export async function acceptUpload(db: Db, r: Receipt, drive: { id: string; link: string }, now: Date):
+  Promise<"accepted" | "superseded" | "account_deleted"> {
   const earlier = db.select({ id: usageEvents.id }).from(usageEvents)
     .where(and(eq(usageEvents.userId, r.userId), eq(usageEvents.receiptId, r.id), eq(usageEvents.kind, "upload")));
-  const [queued] = await db.batch([
+  const [queued, , [user]] = await db.batch([
     db.update(receipts)
       .set({ driveFileId: drive.id, driveLink: drive.link, status: "queued", error: null, retryAfter: null })
       .where(attempt(r))
@@ -109,18 +117,24 @@ export async function acceptUpload(db: Db, r: Receipt, drive: { id: string; link
     db.insert(usageEvents).select(
       sql`SELECT ${crypto.randomUUID()}, ${r.userId}, ${r.id}, CASE WHEN ${exists(earlier)} THEN 'retry' ELSE 'upload' END, ${singaporeDay(now)}, ${now.toISOString()} WHERE changes() = 1`,
     ),
+    account(db, r.userId),
   ]);
-  return queued.length > 0;
+  if (queued.length) return "accepted";
+  return user ? "superseded" : "account_deleted";
 }
 
-/** Frees the slot the upload held. A later attempt that took the receipt over is left alone. */
-export async function failUpload(db: Db, r: Receipt, error: string): Promise<void> {
-  await db.update(receipts).set({ status: "failed", error }).where(attempt(r));
+/** Frees the slot the upload held. A later attempt that took the receipt over is left alone. False when the account is gone. */
+export async function failUpload(db: Db, r: Receipt, error: string): Promise<boolean> {
+  const [, [user]] = await db.batch([
+    db.update(receipts).set({ status: "failed", error }).where(attempt(r)),
+    account(db, r.userId),
+  ]);
+  return user !== undefined;
 }
 
 /** Records a retry and re-queues the failed receipt, together. Of two clicks, only one gets a slot. */
 export async function retryFailed(db: Db, userId: string, receiptId: string, limit: number | null, now: Date):
-  Promise<"queued" | "not_retryable" | "retry_limit_reached" | "daily_limit_reached"> {
+  Promise<"queued" | "not_retryable" | "retry_limit_reached" | "daily_limit_reached" | "account_deleted"> {
   const owned = and(eq(receipts.id, receiptId), eq(receipts.userId, userId));
   const retryable = and(
     owned,
@@ -131,15 +145,17 @@ export async function retryFailed(db: Db, userId: string, receiptId: string, lim
   );
   const retries = retriesUsed(db, userId, receiptId);
   const eligible = db.select({ id: receipts.id }).from(receipts).where(retryable);
-  const [recorded, , [state]] = await db.batch([
+  const [recorded, , [state], [user]] = await db.batch([
     db.insert(usageEvents).select(
       sql`SELECT ${crypto.randomUUID()}, ${userId}, ${receiptId}, 'retry', ${singaporeDay(now)}, ${now.toISOString()} WHERE ${and(exists(eligible), sql`${retries} < ${MAX_RETRIES_PER_RECEIPT}`, slotLeft(db, userId, limit, now))}`,
     ).returning({ id: usageEvents.id }),
     // changes() is the insert just above: nothing is queued without a slot.
     db.update(receipts).set({ status: "queued", error: null, retryAfter: null }).where(and(owned, sql`changes() = 1`)),
     db.select({ retries: retries.as("retries") }).from(receipts).where(retryable),
+    account(db, userId),
   ]);
   if (recorded.length) return "queued";
+  if (!user) return "account_deleted";
   if (!state) return "not_retryable";
   return state.retries >= MAX_RETRIES_PER_RECEIPT ? "retry_limit_reached" : "daily_limit_reached";
 }

@@ -7,7 +7,7 @@ import { accessPolicy } from "../auth/access-policy";
 import { clearSessionCookie } from "../auth/session";
 import { acceptUpload, failUpload, restartUpload, retryFailed, startUpload, type Refusal } from "../db/allowance";
 import { RECEIPT_STATUSES, receipts, type Receipt } from "../db/schema";
-import { DriveDisconnectedError, ensureFolder, withDrive } from "../drive/access";
+import { clearAccessToken, DriveDisconnectedError, ensureFolder, withDrive } from "../drive/access";
 import { DriveError } from "../drive/client";
 import { fromBase64Url, toBase64Url, sha256Hex } from "../lib/encoding";
 import { log } from "../lib/log";
@@ -20,6 +20,7 @@ import { ReceiptCursor, type ReviewDetail, type ReceiptPage } from "../contracts
 import { StoredReasons } from "../contracts/ledger";
 import { readReviewReceipt, readReceiptPage } from "../db/review";
 import { categoriesFor } from "../db/categories";
+import { userExists } from "../db/users";
 import { enqueueOrPark } from "../pipeline/enqueue";
 
 /** Direct multipart limit. Larger files need the resumable flow (deferred to M5). */
@@ -59,8 +60,17 @@ const StatusQuery = z
 
 /** `now` is the time the limit was checked at, so the reset is the end of the same Singapore day. */
 function refuse(c: Context<AppEnv>, refused: Refusal, receiptId: string | undefined, now: Date) {
+  if (refused === "account_deleted") return accountDeleted(c, receiptId);
   if (refused === "daily_limit_reached") return c.json({ error: refused, resetsAt: nextSingaporeMidnight(now) }, 429);
   return c.json({ error: refused, receiptId }, 409);
+}
+
+/** The account was deleted while this request was running (spec, "Account deletion"). */
+function accountDeleted(c: Context<AppEnv>, receiptId?: string) {
+  log("account_deleted_in_flight", { receiptId });
+  clearAccessToken(c.var.user.id); // this request may have cached one after the deletion cleared it
+  clearSessionCookie(c);
+  return c.json({ error: "account_deleted" }, 401);
 }
 
 export const receiptRoutes = new Hono<AppEnv>();
@@ -143,8 +153,9 @@ receiptRoutes.post("/", async (c) => {
   const r = started.receipt;
 
   const failWith = async (error: string) => {
-    await failUpload(db, r, error);
+    const accountThere = await failUpload(db, r, error);
     log("receipt_upload_failed", { receiptId: r.id, code: error });
+    return accountThere;
   };
 
   let uploaded: { id: string; webViewLink: string };
@@ -163,16 +174,20 @@ receiptRoutes.post("/", async (c) => {
     });
   } catch (e) {
     if (e instanceof DriveDisconnectedError) {
-      await failWith("drive_disconnected");
+      // Deleting an account revokes its grant, which is one way to end up here.
+      if (!(await failWith("drive_disconnected"))) return accountDeleted(c, r.id);
       clearSessionCookie(c);
       return c.json({ error: "drive_disconnected", receiptId: r.id }, 401);
     }
     const code = e instanceof DriveError && e.kind === "unavailable" ? "drive_unavailable" : "drive_error";
-    await failWith(code);
+    if (!(await failWith(code))) return accountDeleted(c, r.id);
     return c.json({ error: code, receiptId: r.id }, 502);
   }
 
-  if (!(await acceptUpload(db, r, { id: uploaded.id, link: uploaded.webViewLink }, new Date()))) {
+  const accepted = await acceptUpload(db, r, { id: uploaded.id, link: uploaded.webViewLink }, new Date());
+  // The file that reached Drive stays there: Drive is write-once.
+  if (accepted === "account_deleted") return accountDeleted(c, r.id);
+  if (accepted === "superseded") {
     // Took so long that another request for the same file restarted the upload. That one finishes it.
     log("receipt_upload_superseded", { receiptId: r.id });
     return c.json({ error: "duplicate_receipt", receiptId: r.id }, 409);
@@ -180,8 +195,9 @@ receiptRoutes.post("/", async (c) => {
   // Sent only once the row is `queued` with its Drive file, which is what the consumer claims.
   const sent = await enqueueOrPark(c.env.RECEIPT_QUEUE, db, { receiptId: r.id, userId: user.id });
   const saved = await db.select().from(receipts).where(and(eq(receipts.id, r.id), eq(receipts.userId, user.id))).get();
+  if (!saved) return accountDeleted(c, r.id); // deleted since: the consumer drops the message just sent
   log("receipt_uploaded", { receiptId: r.id, status: "queued", code: sent === "parked" ? "queue_unavailable" : null });
-  return c.json({ receipt: toReceiptDto(saved!) }, 202);
+  return c.json({ receipt: toReceiptDto(saved) }, 202);
 });
 
 receiptRoutes.post("/:id/retry", async (c) => {
@@ -190,7 +206,7 @@ receiptRoutes.post("/:id/retry", async (c) => {
   const id = c.req.param("id");
   const scope = and(eq(receipts.id, id), eq(receipts.userId, user.id));
   const existing = await db.select().from(receipts).where(scope).get();
-  if (!existing) return c.json({ error: "not_found" }, 404);
+  if (!existing) return (await userExists(db, user.id)) ? c.json({ error: "not_found" }, 404) : accountDeleted(c);
   if (existing.status !== "failed" || existing.error === "unsupported_scanned_pdf") {
     return c.json({ error: "not_retryable", receiptId: id }, 409);
   }
@@ -205,6 +221,7 @@ receiptRoutes.post("/:id/retry", async (c) => {
   if (result !== "queued") return refuse(c, result, id, now);
   await enqueueOrPark(c.env.RECEIPT_QUEUE, db, { receiptId: id, userId: user.id });
   const saved = await db.select().from(receipts).where(scope).get();
-  log("receipt_retry", { receiptId: id, status: saved!.status });
-  return c.json({ receipt: toReceiptDto(saved!) }, 202);
+  if (!saved) return accountDeleted(c, id);
+  log("receipt_retry", { receiptId: id, status: saved.status });
+  return c.json({ receipt: toReceiptDto(saved) }, 202);
 });

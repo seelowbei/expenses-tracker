@@ -1,5 +1,5 @@
 // Opaque session tokens: the cookie holds 32 random bytes, D1 stores only their SHA-256.
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Db } from "../db/client";
@@ -15,10 +15,20 @@ export const SESSION_TTL_MS = 30 * DAY_MS;
 /** Sliding renewal only when less than this remains, so ordinary requests do no D1 write. */
 export const SESSION_RENEW_BELOW_MS = 15 * DAY_MS;
 
+/** The account was deleted while its sign-in was still running. */
+export class AccountGoneError extends Error {
+  readonly code = "account_deleted";
+}
+
+/** Throws AccountGoneError, storing nothing, when the user no longer exists. */
 export async function createSession(db: Db, userId: string, now = new Date()): Promise<{ token: string; expiresAt: Date }> {
   const token = toBase64Url(randomBytes(32));
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
-  await db.insert(sessions).values({ id: await sha256Hex(token), userId, expiresAt: expiresAt.toISOString() });
+  const id = await sha256Hex(token);
+  const created = await db.insert(sessions).select(
+    db.select({ id: sql`${id}`.as("id"), userId: users.id, expiresAt: sql`${expiresAt.toISOString()}`.as("expires_at") }).from(users).where(eq(users.id, userId)),
+  ).returning({ userId: sessions.userId });
+  if (!created.length) throw new AccountGoneError();
   return { token, expiresAt };
 }
 
