@@ -1,8 +1,9 @@
 // `scheduled` handler (daily, PARK_CRON): sweep crashed receipts, then re-send parked and orphaned ones.
 // A system job over all users: every write is still scoped by receipt id and user id.
-import { and, eq, inArray, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import type { AccessPolicy } from "../auth/access-policy";
 import type { Db } from "../db/client";
-import { receipts } from "../db/schema";
+import { receipts, users } from "../db/schema";
 import { log } from "../lib/log";
 import type { ReceiptMessage } from "./message";
 import { nextParkTime, PROCESSING_TIMEOUT_MS, QUEUE_RETENTION_MS } from "./timing";
@@ -18,7 +19,7 @@ export interface CronResult {
   timedOut: number;
 }
 
-export async function runParkCron(db: Db, queue: Queue<ReceiptMessage>, now = new Date()): Promise<CronResult> {
+export async function runParkCron(db: Db, queue: Queue<ReceiptMessage>, policy: AccessPolicy, now = new Date()): Promise<CronResult> {
   // 1. Receipts stuck in `processing`: the Worker died on every delivery and the message went to the DLQ.
   //    Runs before the re-send, so receipts claimed by this run's own messages are never swept.
   //    receipts has no "started at", so age is measured from upload; a slow receipt swept by mistake
@@ -31,12 +32,17 @@ export async function runParkCron(db: Db, queue: Queue<ReceiptMessage>, now = ne
 
   // 2. Parked receipts whose time has come, and orphans: queued for longer than the queue keeps messages
   //    (uploads from before M3 sent anything, or a message lost some other way).
+  //    A blocked user's receipts stay as they are: filtered in the query, so they neither get sent nor use up
+  //    MAX_PER_RUN, and the first run after an unblock picks them up. One JSON parameter: D1 binds at most 100.
+  const accounts = await db.select({ id: users.id, email: users.email }).from(users);
+  const blockedIds = JSON.stringify(accounts.filter((u) => policy.isBlocked(u.email)).map((u) => u.id));
   const due = await db
     .select({ id: receipts.id, userId: receipts.userId })
     .from(receipts)
     .where(
       and(
         eq(receipts.status, "queued"),
+        sql`${receipts.userId} NOT IN (SELECT value FROM json_each(${blockedIds}))`,
         or(
           and(isNotNull(receipts.retryAfter), lte(receipts.retryAfter, now.toISOString())),
           and(isNull(receipts.retryAfter), isNotNull(receipts.driveFileId), lt(receipts.createdAt, new Date(now.getTime() - QUEUE_RETENTION_MS).toISOString())),

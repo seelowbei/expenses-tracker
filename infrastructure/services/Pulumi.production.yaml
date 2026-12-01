@@ -1,6 +1,11 @@
 config:
   # Required: same keys as Pulumi.staging.yaml, with the production OAuth client.
   # Optional: expense-services:driveFolderName (default "Expense Receipts (<env>)", production "Expense Receipts")
+  # Optional, public beta (missing or malformed restricts the app; see infrastructure/README.md):
+  #   expense-services:ownerEmail          --secret  one address, e.g. owner@example.com
+  #   expense-services:blockedEmails       --secret  comma-separated, e.g. first@example.com,second@example.com
+  #   expense-services:maxUsers            e.g. 50
+  #   expense-services:dailyUploadLimit    e.g. 5
   expense-services:defaultCurrency: SGD
   expense-services:appOrigin: https://expenses.cellow.space
   expense-services:customDomain: expenses.cellow.space
@@ -13,3 +18,7 @@ config:
     secure: AAABAGQNy473CwVqzE82TRGXmbdTJcFf5jl5PZthc7z3Q1u2BhdOaCdt1AJCeu/5M3sRKVyPRUL3mp+ZA/NuyXzIex4YWfHSsWz34A==
   expense-services:tokenEncKey:
     secure: AAABAPSlFqnWj0+/SDfpHeUooeIliQCNX7LiymauM31e7qNnQz4J4K/SBlEImrQCPTOt+ha3Snpm36Y0Zm2YVTaJUjCyMmSq/gVl9Q==
+  expense-services:dailyUploadLimit: "5"
+  expense-services:maxUsers: "5"
+  expense-services:ownerEmail:
+    secure: AAABAFYd0BoOGVhRd5PkVHM0iT72Sty/jj56hqBdQEX4PJx5AaxzoOl4KnzVSUzpeJLB

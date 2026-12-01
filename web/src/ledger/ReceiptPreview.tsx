@@ -21,7 +21,7 @@ export function ReceiptPreview({ receiptId, driveLink }: { receiptId: string | n
       setFile({ url: objectUrl, type: blob.type });
     }).catch((e: unknown) => {
       if (controller.signal.aborted) return;
-      if (e instanceof ApiError && e.status === 401) { clearSession(client); return; }
+      if (e instanceof ApiError && e.status === 401) { clearSession(client, e); return; }
       setError(e instanceof ApiError && e.code === "receipt_file_missing"
         ? "The original receipt is no longer available in Drive."
         : "We couldn't load the receipt. Try again or open it in Drive.");

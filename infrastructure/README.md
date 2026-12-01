@@ -48,6 +48,24 @@ openssl rand -base64 32 | pulumi config set --secret sessionSecret -s staging
 
 For production, use the production OAuth client and `expenses.cellow.space`. `appOrigin` must be `https://<customDomain>`; the program stops if they differ. Without `customDomain` the Worker is served on workers.dev.
 
+**Public beta settings** (optional; a missing key never fails a deploy)
+
+| Key | Kind | Missing, blank or malformed |
+| --- | --- | --- |
+| `ownerEmail` | secret, one address | Nobody is the owner |
+| `blockedEmails` | secret, comma-separated (blank items ignored) | Nobody blocked |
+| `maxUsers` | plain digits | `0`: no new accounts |
+| `dailyUploadLimit` | plain digits | `0`: no uploads except the owner's |
+
+```bash
+pulumi config set --secret ownerEmail owner@example.com -s staging
+pulumi config set --secret blockedEmails first@example.com,second@example.com -s staging   # only if needed
+pulumi config set maxUsers 5 -s staging             # production: 0 until B5.6, then 50
+pulumi config set dailyUploadLimit 5 -s staging
+```
+
+The repository is public: always set the two email keys with `--secret`. To clear a key, use `pulumi config rm <key> -s <stack>`; a blank value also creates no binding. Nothing reads these settings until their beta tasks are done (`documents/Beta release plan.md`).
+
 Attaching the domain creates its DNS record and certificate, and fails if the hostname already has a CNAME. Before changing a domain, add `<origin>/auth/google/callback` to that environment's OAuth client. Cookies are per host, so users sign in again after a change.
 
 ## Deploying services

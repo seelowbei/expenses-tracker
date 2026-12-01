@@ -1,6 +1,6 @@
 # Public beta release plan (50 users)
 
-Status: planned, Nov 30, 2026. D1–D5 decided. Nothing here is implemented.
+Status: planned, Nov 30, 2026. D1–D10 decided. Task status is in the overview.
 
 ## Rules
 
@@ -16,7 +16,7 @@ Status: planned, Nov 30, 2026. D1–D5 decided. Nothing here is implemented.
 | Owner | The account matching `OWNER_EMAIL` has no daily limit. The 3-retry cap and Workers AI's daily quota still apply |
 | Account deletion | Removes all D1 data, revokes Google access, keeps Drive files |
 
-## Decisions (Nov 30, 2026)
+## Decisions (D1–D5: Nov 30, 2026; D6–D10: Dec 1, 2026)
 
 | # | Question | Decision |
 | --- | --- | --- |
@@ -25,6 +25,11 @@ Status: planned, Nov 30, 2026. D1–D5 decided. Nothing here is implemented.
 | D3 | Delete then re-register would reset the 5 uploads. How to stop it? | Block re-registration until the next Singapore midnight, using a keyed hash of the Google subject that is then purged. Disclose it in the privacy policy |
 | D4 | Cap manual retries? | 3 per receipt, and each uses a daily slot |
 | D5 | How is an abusive account or former tester removed? | `BLOCKED_EMAILS` secret, checked at sign-in, on every request and before background work. It survives account deletion |
+| D6 | Can the owner be blocked? | Yes: `BLOCKED_EMAILS` wins over `OWNER_EMAIL`, so a compromised owner account can be shut out |
+| D7 | Does changing the Google address lift a block? | No: sign-in checks both the stored and the new address |
+| D8 | Revoke Google's grant on `drive_scope_missing` or `no_refresh_token`? | No: the person is likely to try again, and nothing from the grant is stored |
+| D9 | Tell a new person the beta is full before Google's consent screen? | No: the check stays after Google, with no public notice or endpoint. The refused grant is revoked, best effort |
+| D10 | Must a blocked user always see the reason mid-session? | No: if requests race, the page may show no reason until the next sign-in. Access is cut off either way |
 
 ## Design
 
@@ -41,7 +46,7 @@ All new config is optional in Pulumi, so a missing value restricts the app inste
 
 Owner matching is case-insensitive against the Google-verified email stored at the last sign-in. It is decided on the server, never from request input.
 
-**User cap.** The callback updates an existing `google_sub`. Otherwise it runs one `INSERT … SELECT … WHERE (SELECT count(*) FROM users) < MAX_USERS … ON CONFLICT`, so two sign-ins cannot both take place 50. No row returned means `signup_full`, with nothing stored and no Drive folder created. By then the user has granted Drive access at Google, so every refusal of a new sign-in also revokes that grant, best effort. (Tested against this schema in SQLite.)
+**User cap.** The callback updates an existing `google_sub`. Otherwise it runs one `INSERT … SELECT … WHERE (SELECT count(*) FROM users) < MAX_USERS … ON CONFLICT`, so two sign-ins cannot both take place 50. No row returned means `signup_full`, with nothing stored and no Drive folder created. By then the user has granted Drive access at Google, so a new sign-in refused with `signup_full` or `account_blocked` also revokes that grant, best effort (D8 covers the other failures). (Tested against this schema in SQLite.)
 
 **Daily allowance.** A new `usage_events` table: `id`, `user_id` (cascade), `receipt_id` (set null), `kind` (`upload` or `retry`), `day` (`YYYY-MM-DD`, Singapore), `created_at`. A column on `receipts` is not enough: one receipt can use slots on several days.
 
@@ -85,11 +90,11 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B0.2 | Confirm the branch protection settings on `main` | – | Done |
 | B0.3 | Update the spec and `AGENTS.md` | – | Done |
 | B0.4 (you) | Create the staging Google project; switch staging and local to it | – | Done |
-| B1.1 | Owner, block list, user cap and daily limit settings | B0.3 | To do |
-| B1.2 | Owner and block checks at sign-in, on requests, in queue and cron | B0.3 | To do |
-| B1.3 | Atomic 50-user cap | B0.3 | To do |
-| B1.4 | Revoke Google access when a sign-in is refused | B0.3 | To do |
-| B1.5 | Messages for a full beta and blocked accounts | B0.3 | To do |
+| B1.1 | Owner, block list, user cap and daily limit settings | B0.3 | Done |
+| B1.2 | Owner and block checks at sign-in, on requests, in queue and cron | B0.3 | Done |
+| B1.3 | Atomic 50-user cap | B0.3 | Done |
+| B1.4 | Revoke Google access when a sign-in is refused | B0.3 | Done |
+| B1.5 | Messages for a full beta and blocked accounts | B0.3 | Done |
 | B2.1 | `usage_events` migration and Singapore-day helper | B1.1 | To do |
 | B2.2 | 5 slots a day on uploads, owner unlimited | B1.1 | To do |
 | B2.3 | 3 manual retries per receipt, each using a slot | B1.1 | To do |
@@ -104,7 +109,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.5 (you, optional) | Cloudflare rate-limiting rule | – | To do |
 | B5.1 | Full tests, security review, `pulumi preview` | B0–B4 | To do |
 | B5.2 | Staging check of every rule | B5.1 | To do |
-| B5.3 (you) | Set production config with `maxUsers=0` | B5.2 | To do |
+| B5.3 (you) | Set production config with `maxUsers=5` | B5.2 | To do |
 | B5.4 (you) | Publish `v0.3.0` and check owner access | B5.3 | To do |
 | B5.5 (you) | Publish the production consent screen | B0.4, B5.4 | To do |
 | B5.6 (you) | Set `maxUsers=50`, redeploy, watch daily for a week | B5.5 | To do |
@@ -119,16 +124,17 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 ### B1 — Accounts (after B0.3)
 
-- [ ] **B1.1** Config bindings: `env.ts`, both samples, `wrangler.jsonc`, `infrastructure/services`, with fail-closed parsing.
+- [x] **B1.1** Config bindings: `env.ts`, both samples, `wrangler.jsonc`, `infrastructure/services`, with fail-closed parsing.
   *(you)* Before merging, set `ownerEmail`, `maxUsers` (low) and `dailyUploadLimit` on staging; unset means no new testers and no uploads.
   *Done when:* missing or malformed values give the "If unset" behaviour, under test.
-- [ ] **B1.2** Access policy module (owner, blocked), used by the callback, `requireUser`, the queue consumer and the cron.
+- [x] **B1.2** Access policy module (owner, blocked), used by the callback, `requireUser`, the queue consumer and the cron.
   *Done when:* a blocked user cannot sign in, loses their sessions, and their queued and parked receipts use no Drive or AI calls.
-- [ ] **B1.3** Atomic 50-user cap.
+- [x] **B1.3** Atomic 50-user cap.
   *Done when:* tests cover 49→50, 50→refused, two concurrent sign-ins for the last place, existing user when full, owner when full, `MAX_USERS=0`.
-- [ ] **B1.4** Google revoke helper, called when a new sign-in is refused. The token goes in the POST body and is never logged.
+- [x] **B1.4** Google revoke helper, called when a new sign-in is refused. The token goes in the POST body and is never logged.
+  Revoking ends the grant for the whole Google project. Since B0.4 that no longer reaches production, but staging and local share a project: refusing someone on one also ends their Drive access on the other.
   *Done when:* a refused sign-in revokes, and a revoke failure still shows the refusal.
-- [ ] **B1.5** SPA messages for `signup_full` and blocked accounts, on page load as well as during uploads. Today `getMe` turns every 401 into a plain sign-out.
+- [x] **B1.5** SPA messages for `signup_full` and blocked accounts, on page load as well as during uploads. Today `getMe` turns every 401 into a plain sign-out.
 
 ### B2 — Daily allowance (after B1.1)
 
@@ -159,7 +165,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 - [ ] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B3.
 - [ ] **B5.2** Staging check with a low `maxUsers`: cap, limit, owner, retry cap and slots, blocking, deletion, sign-up again. Use a throwaway tester for deletion.
-- [ ] **B5.3** *(you)* Set production config: `ownerEmail`, `dailyUploadLimit=5`, and `maxUsers=0` so the deploy opens nothing.
+- [ ] **B5.3** *(you)* Set production config: `ownerEmail`, `dailyUploadLimit=5`, and `maxUsers=5`. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
 - [ ] **B5.4** *(you)* Publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed). Sign in as owner and confirm unlimited uploads.
 - [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 is done and the release is live. Never publish the staging one. Complete brand verification if the name and logo should show.
 - [ ] **B5.6** *(you)* Set `maxUsers=50` and redeploy. Watch errors, neurons, CPU and DLQ daily for the first week.

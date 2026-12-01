@@ -1,0 +1,40 @@
+// What to tell the user when a sign-in is refused or a session ends.
+import { ApiError } from "./api-error";
+
+const MESSAGES: Record<string, string> = {
+  access_denied: "Sign-in was cancelled.",
+  drive_scope_missing: "Google Drive access is needed to store receipts. Sign in again and keep the Drive box ticked.",
+  no_refresh_token: "Google didn't grant offline access. Remove the app at myaccount.google.com/permissions and sign in again.",
+  auth_expired: "The sign-in took too long. Please try again.",
+  drive_disconnected: "Google Drive was disconnected. Sign in again to reconnect.",
+  signup_full: "The beta is full, so no account was created. Please try again later.",
+  account_blocked: "This account can no longer use Expense Tracker.",
+};
+
+const SESSION_ENDED = "You were signed out. Please sign in again.";
+
+const message = (code: string): string | undefined => (Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : undefined);
+
+export const isSignedOut = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 401;
+
+/** For `?error=` on the sign-in redirect. */
+export const signInNotice = (code: string): string => message(code) ?? "Sign-in failed. Please try again.";
+
+/** For a 401 from the API; null when there is nothing to explain (not a 401, or simply not signed in). */
+export function sessionNotice(error: unknown): string | null {
+  if (!isSignedOut(error) || error.code === "unauthenticated") return null;
+  return message(error.code) ?? SESSION_ENDED;
+}
+
+/** An upload was interrupted, so even a plain 401 is explained. */
+export const uploadNotice = (error: ApiError): string => sessionNotice(error) ?? SESSION_ENDED;
+
+/** For the profile request: null when simply not signed in; any other failure, refusals included, is thrown. */
+export async function nullIfSignedOut<T>(profile: Promise<T>): Promise<T | null> {
+  try {
+    return await profile;
+  } catch (e) {
+    if (isSignedOut(e) && e.code === "unauthenticated") return null;
+    throw e;
+  }
+}

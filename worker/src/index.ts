@@ -5,6 +5,7 @@ import { categoryRoutes } from "./api/categories";
 import { ledgerRoutes } from "./api/ledger";
 import { receiptRoutes } from "./api/receipts";
 import type { AppDeps, AppEnv } from "./app-env";
+import { accessPolicy } from "./auth/access-policy";
 import { checkOrigin, requireUser } from "./auth/middleware";
 import { authRoutes } from "./auth/routes";
 import { getDb } from "./db/client";
@@ -58,6 +59,6 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Bindings): Promise<void> {
-    await runParkCron(getDb(env.DB), env.RECEIPT_QUEUE);
+    await runParkCron(getDb(env.DB), env.RECEIPT_QUEUE, accessPolicy(env));
   },
 } satisfies ExportedHandler<Bindings, ReceiptMessage>;

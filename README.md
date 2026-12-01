@@ -126,7 +126,7 @@ Local config comes from two git-ignored files. Each has a committed template lis
 | File | Template | Read by | Holds | Needed from |
 | --- | --- | --- | --- | --- |
 | `worker/.env` | [`worker/.env.sample`](./worker/.env.sample) | Wrangler CLI | `CLOUDFLARE_API_TOKEN` (the **dev token**, see [Cloudflare tokens](#cloudflare-tokens)) | M1 |
-| `worker/.dev.vars` | [`worker/.dev.vars.sample`](./worker/.dev.vars.sample) | The local Worker | Google OAuth client, `TOKEN_ENC_KEY`, `SESSION_SECRET` | M2 |
+| `worker/.dev.vars` | [`worker/.dev.vars.sample`](./worker/.dev.vars.sample) | The local Worker | Google OAuth client, `TOKEN_ENC_KEY`, `SESSION_SECRET`; optional `OWNER_EMAIL`, `BLOCKED_EMAILS` (beta) | M2 |
 
 ```bash
 cp worker/.env.sample worker/.env

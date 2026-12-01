@@ -1,6 +1,7 @@
 import type { ReviewCreate, ReviewDetail, ReceiptPage } from "../../worker/src/contracts/review";
 // Typed calls to the Worker API. Same origin, so the session cookie and Origin header come for free.
 import { ApiError } from "./api-error";
+import { nullIfSignedOut } from "./session-notice";
 export { ApiError } from "./api-error";
 import type { CategoryDto } from "../../worker/src/contracts/categories";
 import type { LedgerDetail, LedgerFilters, LedgerPage } from "../../worker/src/contracts/ledger";
@@ -38,15 +39,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-/** null when signed out. */
-export async function getMe(): Promise<Me | null> {
-  try {
-    return await call<Me>("/api/me");
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return null;
-    throw e;
-  }
-}
+/** null when signed out. Any other 401 (e.g. account_blocked) is thrown, so its reason reaches the user. */
+export const getMe = () => nullIfSignedOut(call<Me>("/api/me"));
 
 export const listReceipts = (signal?: AbortSignal) => call<ReceiptPage>("/api/receipts", { signal }).then((r) => r.receipts);
 

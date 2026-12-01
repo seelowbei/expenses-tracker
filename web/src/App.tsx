@@ -1,19 +1,12 @@
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ReceiptListItem } from "../../worker/src/contracts/review";
 import { ApiError, getMe, listReceipts, logout, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
 import { prepareFile, PrepareError } from "./prepare";
 import { ReviewInbox } from "./ledger/ReviewInbox";
 import { LedgerView } from "./ledger/LedgerView";
-import { clearSession } from "./query-client";
-
-const SIGN_IN_ERRORS: Record<string, string> = {
-  access_denied: "Sign-in was cancelled.",
-  drive_scope_missing: "Google Drive access is needed to store receipts. Sign in again and keep the Drive box ticked.",
-  no_refresh_token: "Google didn't grant offline access. Remove the app at myaccount.google.com/permissions and sign in again.",
-  auth_expired: "The sign-in took too long. Please try again.",
-  drive_disconnected: "Google Drive was disconnected. Sign in again to reconnect.",
-};
+import { clearSession, NOTICE_KEY } from "./query-client";
+import { isSignedOut, signInNotice, uploadNotice } from "./session-notice";
 
 function takeUrlError(): string | null {
   const url = new URL(window.location.href);
@@ -21,16 +14,27 @@ function takeUrlError(): string | null {
   if (!code) return null;
   url.searchParams.delete("error");
   window.history.replaceState(null, "", url.pathname + url.search + url.hash);
-  return SIGN_IN_ERRORS[code] ?? "Sign-in failed. Please try again.";
+  return signInNotice(code);
 }
 
 export function App() {
   const qc = useQueryClient();
-  const [notice, setNotice] = useState(takeUrlError);
+  const [urlNotice] = useState(takeUrlError);
+  // Written by clearSession when a 401 carries a reason.
+  const { data: sessionNotice } = useQuery<string>({ queryKey: NOTICE_KEY, queryFn: skipToken, staleTime: Infinity });
+  const [uploadEnded, setUploadEnded] = useState<string | null>(null);
+  const notice = sessionNotice || uploadEnded || urlNotice;
   const me = useQuery({ queryKey: ["me"], queryFn: getMe });
   useEffect(() => {
     if (me.isSuccess) qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" && q.queryKey[1] !== me.data?.email });
   }, [qc, me.isSuccess, me.data?.email]);
+
+  // Signed in again (e.g. in another tab): the reason the last session ended no longer applies.
+  useEffect(() => {
+    if (!me.data?.email) return;
+    qc.setQueryData(NOTICE_KEY, "");
+    setUploadEnded(null);
+  }, [qc, me.data?.email]);
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -54,7 +58,7 @@ export function App() {
       ) : me.isError ? (
         <p className="text-sm text-red-600">Couldn't reach the server. Try again shortly.</p>
       ) : me.data ? (
-        <Home key={me.data.email} me={me.data} onSignedOut={(msg) => setNotice(msg)} />
+        <Home key={me.data.email} me={me.data} onSignedOut={setUploadEnded} />
       ) : (
         <SignIn />
       )}
@@ -137,9 +141,9 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
         await uploadReceipt(prepared);
         setState(i, { state: "done" });
       } catch (e) {
-        if (e instanceof ApiError && e.status === 401) {
-          clearSession(qc);
-          onSignedOut(SIGN_IN_ERRORS[e.code === "drive_disconnected" ? e.code : "auth_expired"]!);
+        if (isSignedOut(e)) {
+          clearSession(qc, e);
+          onSignedOut(uploadNotice(e));
           return;
         }
         setState(i, { state: "error", message: uploadMessage(e) });

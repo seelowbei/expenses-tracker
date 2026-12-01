@@ -448,3 +448,41 @@ describe("handleQueue", () => {
     expect(b.seen).toEqual({ acked: false, retried: 30 });
   });
 });
+
+describe("processReceipt: blocked account", () => {
+  const block = { BLOCKED_EMAILS: "pipeline-blocked@example.com" };
+
+  it.each(["queued", "processing"] as const)("parks a %s receipt without any Drive or AI call, then recovers when unblocked", async (status) => {
+    const { user, id, google, run } = await setup({ status });
+    await db().update(users).set({ email: "pipeline-blocked@example.com" }).where(eq(users.id, user.id));
+    clearAccessTokenCache(); // a token refresh would show up as a Google call
+    const { ai, calls } = fakeAi([reply()]);
+    const runBlocked = () =>
+      processReceipt({ db: db(), env: bindings(block), app: { fetch: google.fetch }, ai, now }, { receiptId: id, userId: user.id }, 1);
+
+    expect(await runBlocked()).toEqual({ action: "ack" });
+    const parked = await receiptRow(id);
+    expect(parked).toMatchObject({ status: "queued", error: "account_blocked", retryAfter: "2026-11-12T00:05:00.000Z" });
+    // A duplicate delivery changes nothing.
+    expect(await runBlocked()).toEqual({ action: "ack" });
+    expect(await receiptRow(id)).toEqual(parked);
+    expect(google.calls).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(await usageFor(id)).toEqual([]);
+
+    // Unblocked: what the cron does, then a normal delivery.
+    await db().update(receipts).set({ retryAfter: null, error: null }).where(eq(receipts.id, id));
+    cacheAccessToken(user.id, "at-cached", 3600);
+    expect(await run(ai)).toEqual({ action: "ack" });
+    expect(await receiptRow(id)).toMatchObject({ status: "done", error: null });
+  });
+
+  it("does not touch another user's receipt named with a blocked user's id", async () => {
+    const victim = await setup();
+    const blocked = await setup();
+    await db().update(users).set({ email: "pipeline-blocked@example.com" }).where(eq(users.id, blocked.user.id));
+    const { ai } = fakeAi([]);
+    await processReceipt({ db: db(), env: bindings(block), app: { fetch: victim.google.fetch }, ai, now }, { receiptId: victim.id, userId: blocked.user.id }, 1);
+    expect(await receiptRow(victim.id)).toMatchObject({ status: "queued", retryAfter: null, attempts: 0 });
+  });
+});

@@ -8,6 +8,11 @@ config:
   #   expense-services:tokenEncKey         --secret  (openssl rand -base64 32)
   #   expense-services:sessionSecret       --secret
   # Optional: expense-services:driveFolderName (default "Expense Receipts (<env>)", production "Expense Receipts")
+  # Optional, public beta (missing or malformed restricts the app; see infrastructure/README.md):
+  #   expense-services:ownerEmail          --secret  one address, e.g. owner@example.com
+  #   expense-services:blockedEmails       --secret  comma-separated, e.g. first@example.com,second@example.com
+  #   expense-services:maxUsers            e.g. 5
+  #   expense-services:dailyUploadLimit    e.g. 5
   expense-services:defaultCurrency: SGD
   expense-services:appOrigin: https://expenses-staging.cellow.space
   expense-services:customDomain: expenses-staging.cellow.space
@@ -20,3 +25,7 @@ config:
     secure: AAABANW6YNA/j4jRRqK6nGf3b9WcyPKmSnGrrhjtlJj6VuzMgGQ7YwWofBVf1rDtn9PsdjNERJ/ocRpUCXh9SA1UG12vMZzXD7oO2Q==
   expense-services:sessionSecret:
     secure: AAABAE+QElCQq+1Q2Nwvr4/tEvNFlQw4Yrnl3KgYE5Ux+/XxgAGyGW20xSf18MoMZPGkPfKXCs/S5XIwJRxAV5kHQAJiWpDRFTi4cA==
+  expense-services:ownerEmail:
+    secure: AAABAKJzzhYMxHDAHSYxXHcRQ242NtAcJoBgdtgmphdiLXBA080zcjG9zQ2NfEDaU1Tu
+  expense-services:maxUsers: "5"
+  expense-services:dailyUploadLimit: "5"

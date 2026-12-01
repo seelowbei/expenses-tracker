@@ -4,13 +4,16 @@ import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { AppEnv } from "../app-env";
+import { normalizeEmail } from "../config/beta";
 import { nowIso } from "../db/client";
-import { users } from "../db/schema";
+import { users, type User } from "../db/schema";
+import { createUser } from "../db/users";
 import { cacheAccessToken, ensureFolder, googleConfig } from "../drive/access";
 import { DriveError, driveApi } from "../drive/client";
 import { log } from "../lib/log";
+import { accessPolicy } from "./access-policy";
 import { encryptToken, signValue, verifySignedValue } from "./crypto";
-import { authorizationUrl, DRIVE_FILE_SCOPE, exchangeCode, GoogleAuthError, newAuthRequest } from "./google";
+import { authorizationUrl, DRIVE_FILE_SCOPE, exchangeCode, GoogleAuthError, newAuthRequest, revokeToken } from "./google";
 import { checkOrigin } from "./middleware";
 import { clearSessionCookie, createSession, deleteUserSessions, readSessionCookie, setSessionCookie, validateSession } from "./session";
 
@@ -68,12 +71,28 @@ authRoutes.get("/google/callback", async (c) => {
     return fail(e instanceof GoogleAuthError ? e.code : "auth_failed");
   }
 
-  const email = result.claims.email.toLowerCase();
+  const db = c.var.db;
+  const email = normalizeEmail(result.claims.email);
+  const policy = accessPolicy(c.env);
+  const existing = await db.select().from(users).where(eq(users.googleSub, result.claims.sub)).get();
+  /** Refuses a sign-in that has no account: the grant it has just received is handed back, best effort. */
+  const refuseNew = async (code: string) => {
+    // Read again: a parallel sign-in may have registered this Google account, and revoking would disconnect it.
+    const registered = await db.select({ id: users.id }).from(users).where(eq(users.googleSub, result.claims.sub)).get();
+    if (!registered) log("grant_revoked", { code, revoked: await revokeToken(cfg, result.refreshToken ?? result.accessToken) });
+    return fail(code);
+  };
+
+  // The stored address is checked too: changing the Google address must not lift a block.
+  if (policy.isBlocked(email) || (existing && policy.isBlocked(existing.email))) {
+    if (!existing) return refuseNew("account_blocked");
+    await deleteUserSessions(db, existing.id);
+    return fail("account_blocked");
+  }
+
   // Google's granular consent lets the user untick Drive access.
   if (!result.grantedScopes.includes(DRIVE_FILE_SCOPE)) return fail("drive_scope_missing");
 
-  const db = c.var.db;
-  const existing = await db.select().from(users).where(eq(users.googleSub, result.claims.sub)).get();
   const hasStoredToken = !!existing?.refreshTokenEnc && existing.driveStatus === "connected";
   if (!result.refreshToken && !hasStoredToken) {
     // Google only returns a refresh token with the consent screen. Ask once more with prompt=consent.
@@ -82,28 +101,20 @@ authRoutes.get("/google/callback", async (c) => {
   }
 
   const refreshTokenEnc = result.refreshToken ? await encryptToken(c.env.TOKEN_ENC_KEY, result.refreshToken) : undefined;
-  const user = await db
-    .insert(users)
-    .values({
-      id: crypto.randomUUID(),
-      googleSub: result.claims.sub,
-      email,
-      name: result.claims.name ?? null,
-      defaultCurrency: c.env.DEFAULT_CURRENCY || "SGD",
-      refreshTokenEnc: refreshTokenEnc ?? null,
-      driveStatus: "connected",
-      createdAt: nowIso(),
-    })
-    .onConflictDoUpdate({
-      target: users.googleSub,
-      set: {
-        email,
-        name: result.claims.name ?? null,
-        ...(refreshTokenEnc ? { refreshTokenEnc, driveStatus: "connected" as const } : {}),
-      },
-    })
-    .returning()
-    .get();
+  const name = result.claims.name ?? null;
+  const profile = { email, name, ...(refreshTokenEnc ? { refreshTokenEnc, driveStatus: "connected" as const } : {}) };
+  let user: User | undefined;
+  if (existing) user = await db.update(users).set(profile).where(eq(users.id, existing.id)).returning().get();
+  if (!user) {
+    // New, or deleted since the read above. Without a refresh token (that second case) a new account is useless.
+    if (!refreshTokenEnc) return fail("auth_expired");
+    user = await createUser(
+      db,
+      { id: crypto.randomUUID(), googleSub: result.claims.sub, email, name, defaultCurrency: c.env.DEFAULT_CURRENCY || "SGD", refreshTokenEnc, createdAt: nowIso() },
+      policy.signupCap(email),
+    );
+    if (!user) return refuseNew("signup_full");
+  }
 
   cacheAccessToken(user.id, result.accessToken, result.expiresIn);
   try {
