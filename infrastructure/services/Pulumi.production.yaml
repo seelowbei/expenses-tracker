@@ -21,4 +21,4 @@ config:
   expense-services:dailyUploadLimit: "5"
   expense-services:maxUsers: "5"
   expense-services:ownerEmail:
-    secure: AAABAOnp7rV3ihz1iAjeOCimYuXK+AKeiPH8zuDhJag0BXV7LYq9vIVWxSdmcl5iXxpM
+    secure: AAABAFYd0BoOGVhRd5PkVHM0iT72Sty/jj56hqBdQEX4PJx5AaxzoOl4KnzVSUzpeJLB
