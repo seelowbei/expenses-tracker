@@ -15,6 +15,9 @@ export interface ReceiptMetadata {
   reviewReasons: string[] | null;
   createdAt: string;
 }
+/** A receipt with no entry that the user can complete: the AI's answer was unusable, or it failed with its file in Drive. */
+export const canEnter = (r: { status: string; error: string | null; hasFile: boolean }): boolean =>
+  (r.status === "needs_review" && r.error === "invalid_output") || (r.status === "failed" && r.hasFile);
 export interface ReviewDetail { receipt: ReceiptMetadata; entryId: string | null; draft: ReviewDraft | null }
 export interface ReceiptListItem extends ReceiptMetadata { hasLedgerEntry: boolean }
 export interface ReceiptPage { receipts: ReceiptListItem[]; nextCursor: string | null }

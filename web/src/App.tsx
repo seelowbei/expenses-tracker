@@ -9,6 +9,7 @@ import type { DeletionResult } from "./account/deletion";
 import { ApiError, getMe, listReceipts, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
 import { BusyBanner, useServiceBusy } from "./BusyBanner";
 import { prepareFile, PrepareError } from "./prepare";
+import { EnterByHand } from "./ledger/EnterByHand";
 import { ReviewInbox } from "./ledger/ReviewInbox";
 import { LedgerView } from "./ledger/LedgerView";
 import { clearDeletedAccount, clearSession, NOTICE_KEY } from "./query-client";
@@ -246,7 +247,7 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
       <div className="flex min-w-0 flex-col gap-5 lg:col-start-2 lg:row-start-1">
         <ReviewInbox account={me.email} revision={reviewRevision} onSaved={reviewed} />
         <UploadCard me={me} input={input} uploads={uploads} onSendAgain={sendAgain} onFiles={(files) => void handleFiles(files)} />
-        <RecentReceipts receipts={receipts} />
+        <RecentReceipts receipts={receipts} account={me.email} onEntered={reviewed} />
       </div>
       <div className="min-w-0 lg:col-start-1 lg:row-start-1">
         <LedgerView account={me.email} onReviewed={reviewed} />
@@ -305,7 +306,7 @@ function UploadCard({ me, input, uploads, onFiles, onSendAgain }: {
 
 const RECENT_COUNT = 4;
 
-function RecentReceipts({ receipts }: { receipts: UseQueryResult<ReceiptListItem[]> }) {
+function RecentReceipts({ receipts, account, onEntered }: { receipts: UseQueryResult<ReceiptListItem[]>; account: string; onEntered: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const data = receipts.data;
   const working = data?.filter(isWorking).length ?? 0;
@@ -329,7 +330,7 @@ function RecentReceipts({ receipts }: { receipts: UseQueryResult<ReceiptListItem
       ) : (
         <>
           <ul className={`mt-2 divide-y divide-slate-200 dark:divide-slate-800 ${expanded ? "" : "max-lg:hidden"}`}>
-            {shown!.map((r) => <ReceiptRow key={r.id} r={r} />)}
+            {shown!.map((r) => <ReceiptRow key={r.id} r={r} account={account} onEntered={onEntered} />)}
           </ul>
           {(data.length > RECENT_COUNT || !expanded) && (
             <button className={`link mt-2 block w-full text-center text-sm ${data.length > RECENT_COUNT ? "" : "lg:hidden"}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -369,6 +370,7 @@ const FAILURE_DETAIL: Record<string, string> = {
   drive_file_missing: "The file was removed from Drive: upload it again",
   file_too_large: "The file in Drive is now over 10 MB",
   drive_disconnected: "Google Drive was disconnected",
+  drive_full: "Your Google Drive is full",
   processing_timeout: "Took too long to read",
 };
 
@@ -389,7 +391,7 @@ function statusText(r: ReceiptListItem): { label: string; detail?: string } {
   return { label: STATUS_LABEL[r.status] };
 }
 
-function ReceiptRow({ r }: { r: ReceiptListItem }) {
+function ReceiptRow({ r, account, onEntered }: { r: ReceiptListItem; account: string; onEntered: () => void }) {
   const qc = useQueryClient();
   const retry = useMutation({
     mutationFn: () => retryReceipt(r.id),
@@ -419,7 +421,8 @@ function ReceiptRow({ r }: { r: ReceiptListItem }) {
           </div>}
         </div>
       </div>
-      {retryError && <p className="mt-1 text-xs text-red-700 dark:text-red-300">{retryError}</p>}
+      <EnterByHand receipt={r} account={account} onEntered={onEntered} />
+      {retryError && r.status === "failed" && <p className="mt-1 text-xs text-red-700 dark:text-red-300">{retryError}</p>}
     </li>
   );
 }
@@ -442,11 +445,13 @@ function uploadMessage(e: unknown): string {
       case "daily_limit_reached":
         return DAILY_LIMIT_REACHED;
       case "retry_limit_reached":
-        return "All 3 retries used";
+        return "3 retries used: try tomorrow";
       case "file_too_large":
         return "Too large (5 MB max for now)";
       case "unsupported_type":
         return "Unsupported file type";
+      case "drive_full":
+        return "Your Google Drive is full";
       case "drive_unavailable":
         return "Google Drive is busy; try again";
       default:

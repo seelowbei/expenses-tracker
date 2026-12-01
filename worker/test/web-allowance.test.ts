@@ -7,7 +7,7 @@ const limit = new ApiError(429, "daily_limit_reached", { resetsAt: "2026-12-01T1
 describe("retryMessage", () => {
   it.each([
     [limit, "No slots left today. Retry after midnight Singapore time."],
-    [new ApiError(409, "retry_limit_reached"), "This receipt has used its 3 retries."],
+    [new ApiError(409, "retry_limit_reached"), "This receipt has used its 3 retries. Upload the file again tomorrow (Singapore time), or enter it by hand."],
     [new ApiError(409, "reupload_required"), "Upload the file again"],
     [new ApiError(500, "internal_error"), "Retry failed"],
     [new TypeError("network"), "Retry failed"],

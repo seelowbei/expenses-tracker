@@ -362,6 +362,99 @@ describe("POST /api/receipts allowance", () => {
   });
 });
 
+describe("a re-upload after the retry cap", () => {
+  const TOMORROW = new Date(RESETS_AT);
+  const FILE = "https://drive.google.com/x";
+
+  async function capped(opts: Parameters<typeof setup>[0] = {}) {
+    const t = await setup(opts);
+    const bytes = jpeg();
+    const id = await receiptId(await t.upload(bytes));
+    for (let i = 0; i < 3; i++) {
+      pass();
+      await fail(id, "ai_error");
+      expect((await t.retry(id)).status).toBe(202);
+    }
+    await fail(id, "ai_error");
+    const row = async () => (await receiptsOf(t.user.id)).find((r) => r.id === id)!;
+    return { ...t, bytes, id, row, kinds: async () => (await events(t.user.id)).map((e) => e.kind) };
+  }
+
+  it.each([["a user", undefined], ["the owner", OWNER]])("is refused the same day and starts a new set of three retries the next, for %s", async (_, email) => {
+    const t = await capped({ email });
+    const before = await t.row();
+    await expectRetryLimit(await t.upload(t.bytes), t.id);
+    expect(await t.row()).toEqual(before);
+
+    vi.setSystemTime(TOMORROW);
+    await expectRetryLimit(await t.retry(t.id), t.id);
+    expect((await t.upload(t.bytes)).status).toBe(202);
+    expect(await t.row()).toMatchObject({ status: "queued", error: null });
+    expect(t.google.callsTo(UPLOAD_URL)).toHaveLength(2);
+    expect(await t.kinds()).toEqual(["upload", "retry", "retry", "retry", "upload"]);
+    for (let i = 0; i < 3; i++) {
+      pass();
+      await fail(t.id, "ai_error");
+      expect((await t.retry(t.id)).status).toBe(202);
+    }
+    await fail(t.id, "ai_error");
+    await expectRetryLimit(await t.retry(t.id), t.id);
+    await expectRetryLimit(await t.upload(t.bytes), t.id);
+  });
+
+  it("uses a slot, and is refused when none is left", async () => {
+    const t = await capped();
+    vi.setSystemTime(TOMORROW);
+    await addEvents(t.user.id, 5, { day: "2026-12-02" });
+    await expectLimit(await t.upload(t.bytes), "2026-12-02T16:00:00.000Z");
+  });
+
+  it("keeps the old file when the new upload fails or crashes, and can be tried again", async () => {
+    const t = await capped();
+    const old = await t.row();
+    vi.setSystemTime(TOMORROW);
+    t.google.set(UPLOAD_URL, drive503);
+    expect((await t.upload(t.bytes)).status).toBe(502);
+    expect(await t.row()).toMatchObject({ status: "failed", error: "drive_unavailable", driveFileId: old.driveFileId, driveLink: FILE });
+    expect(await t.kinds()).toHaveLength(4);
+    await db().update(receipts).set({ status: "uploading" }).where(eq(receipts.id, t.id));
+    expect(((await (await t.upload(t.bytes)).json()) as { error: string }).error).toBe("duplicate_receipt");
+    vi.setSystemTime(TOMORROW.getTime() + STALE_UPLOAD_MS + 1);
+    t.google.set(UPLOAD_URL, uploadOk);
+    expect((await t.upload(t.bytes)).status).toBe(202);
+    expect((await t.row()).driveFileId).not.toBe(old.driveFileId);
+    expect(await t.kinds()).toEqual(["upload", "retry", "retry", "retry", "upload"]);
+  });
+
+  it("starts over once for parallel requests", async () => {
+    const t = await capped();
+    vi.setSystemTime(TOMORROW);
+    expect(statuses(await Promise.all([t.upload(t.bytes), t.upload(t.bytes), t.upload(t.bytes)]))).toEqual([202, 409, 409]);
+    expect(t.google.callsTo(UPLOAD_URL)).toHaveLength(2);
+  });
+
+  it("starts over after drive_file_missing too, but not for a scanned PDF or a receipt that is not failed", async () => {
+    const t = await capped();
+    vi.setSystemTime(TOMORROW);
+    await fail(t.id, "unsupported_scanned_pdf");
+    expect((await t.upload(t.bytes)).status).toBe(409);
+    await db().update(receipts).set({ status: "done" }).where(eq(receipts.id, t.id));
+    expect((await t.upload(t.bytes)).status).toBe(409);
+    await fail(t.id, "drive_file_missing");
+    expect((await t.upload(t.bytes)).status).toBe(202);
+    expect((await t.kinds()).at(-1)).toBe("upload");
+  });
+
+  it("is still a duplicate with retries left", async () => {
+    const t = await setup();
+    const bytes = jpeg();
+    const id = await receiptId(await t.upload(bytes));
+    await fail(id, "ai_error");
+    vi.setSystemTime(TOMORROW);
+    expect(await (await t.upload(bytes)).json()).toEqual({ error: "duplicate_receipt", receiptId: id });
+  });
+});
+
 describe("POST /api/receipts/:id/retry allowance", () => {
   const failed = async (userId: string, set: Partial<typeof receipts.$inferInsert> = {}) => {
     const id = crypto.randomUUID();

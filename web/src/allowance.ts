@@ -14,7 +14,7 @@ export function retryMessage(error: unknown): string | null {
     case "daily_limit_reached":
       return "No slots left today. Retry after midnight Singapore time.";
     case "retry_limit_reached":
-      return "This receipt has used its 3 retries.";
+      return "This receipt has used its 3 retries. Upload the file again tomorrow (Singapore time), or enter it by hand.";
     case "reupload_required":
       return "Upload the file again";
     default:

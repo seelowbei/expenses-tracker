@@ -137,6 +137,20 @@ describe("POST /api/receipts", () => {
     expect(rows[0]).toMatchObject({ status: "queued", driveFileId: "file-retry", error: null });
   });
 
+  it("says when the user's Drive is full, and lets the file be sent again", async () => {
+    const { cookie } = await seedUser();
+    const google = fakeGoogle({ [TOKEN_URL]: refreshOk, [UPLOAD_URL]: () => json({ error: { errors: [{ reason: "storageQuotaExceeded" }] } }, 403) });
+    const { request } = makeApp(google);
+    const bytes = unique(JPEG);
+    const res = await upload(request, cookie, bytes);
+    expect(res.status).toBe(409);
+    const { error, receiptId } = (await res.json()) as { error: string; receiptId: string };
+    expect(error).toBe("drive_full");
+    expect(await db().select().from(receipts).where(eq(receipts.id, receiptId)).get()).toMatchObject({ status: "failed", error: "drive_full", driveFileId: null });
+    google.set(UPLOAD_URL, uploadOk("file-after-full"));
+    expect((await upload(request, cookie, bytes)).status).toBe(202);
+  });
+
   it("uploads a file once when the same file is sent again while its upload is in flight", async () => {
     const { cookie, id } = await seedUser();
     let reachedDrive!: () => void;

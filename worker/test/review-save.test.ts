@@ -2,7 +2,8 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { receipts, ledgerEntries, categories } from "../src/db/schema";
-import { bindings, db, makeApp, ORIGIN, requestWithEnv, seedUser } from "./helpers";
+import { cacheAccessToken } from "../src/drive/access";
+import { bindings, db, downloadUrl, makeApp, ORIGIN, requestWithEnv, seedUser } from "./helpers";
 import { processReceipt } from "../src/pipeline/process";
 const values = { merchant: "Reviewed shop", txn_date: "2020-01-01", txn_time: null, currency: "SGD", total_minor: 101,
   tax_minor: null, category_id: "sys_other", payment_method: null, line_items: [{ description: "Discount", amount_minor: -10 }], notes: null };
@@ -78,5 +79,74 @@ describe("missing-entry review saves", () => {
     await env.DB.exec("CREATE TRIGGER fail_review_create BEFORE UPDATE ON receipts WHEN NEW.status = 'done' BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END");
     try { expect((await f.post()).status).toBe(500); expect(await f.entries()).toHaveLength(0); expect((await f.receipt())?.status).toBe("needs_review"); }
     finally { await env.DB.exec("DROP TRIGGER fail_review_create"); }
+  });
+});
+
+describe("entering a failed receipt by hand", () => {
+  const failed = async (set: Partial<typeof receipts.$inferInsert> = {}) => {
+    const f = await fixture();
+    await db().update(receipts).set({ status: "failed", error: "ai_error", driveFileId: "file", rawExtraction: null, reviewReasons: null, retryAfter: null, ...set }).where(eq(receipts.id, f.id));
+    return f;
+  };
+  const detail = async (f: Awaited<ReturnType<typeof failed>>) =>
+    (await f.request(`/api/receipts/${f.id}`, { headers: { Cookie: f.user.cookie } })).json<{ draft: unknown }>();
+
+  it.each(["ai_error", "unsupported_scanned_pdf", "drive_file_missing", "processing_timeout"])("offers a blank form and saves a manual entry after %s", async (error) => {
+    const f = await failed({ error });
+    expect((await detail(f)).draft).toEqual({ currency: "SGD" });
+    const res = await f.post();
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ entry: { ...values, source: "manual", confidence: null, reviewed_at: expect.any(String), receipt_status: "done" } });
+    expect(await f.receipt()).toMatchObject({ status: "done", error: null });
+    expect(f.fake.calls).toEqual([]);
+    expect(f.queue.sent).toEqual([]);
+  });
+
+  it.each([["has no file in Drive", { driveFileId: null }], ["is queued", { status: "queued" as const }], ["is processing", { status: "processing" as const }],
+    ["is uploading again", { status: "uploading" as const }], ["is done", { status: "done" as const }]])("is refused when the receipt %s", async (_, set) => {
+    const f = await failed(set);
+    expect((await detail(f)).draft).toBeNull();
+    expect(await (await f.post()).json()).toEqual({ error: "not_reviewable" });
+    expect(await f.entries()).toHaveLength(0);
+  });
+
+  it("belongs to its owner only", async () => {
+    const f = await failed();
+    const other = await seedUser({ email: "bob@example.com" });
+    expect((await f.post(values, other.cookie)).status).toBe(404);
+    expect(await f.entries()).toHaveLength(0);
+  });
+
+  it("loses to a retry that lands first", async () => {
+    const f = await failed();
+    const request = requestWithEnv(f.app, { DB: beforeBatch(async () => {
+      await db().update(receipts).set({ status: "queued" }).where(eq(receipts.id, f.id));
+    }) });
+    expect((await request(f.url, f.init())).status).toBe(409);
+    expect(await f.entries()).toHaveLength(0);
+    expect((await f.receipt())?.status).toBe("queued");
+  });
+
+  it("cannot be retried afterwards", async () => {
+    const f = await failed();
+    expect((await f.post()).status).toBe(201);
+    expect((await f.request(`/api/receipts/${f.id}/retry`, { method: "POST", headers: { Cookie: f.user.cookie, Origin: ORIGIN } })).status).toBe(409);
+  });
+
+  it("is not overwritten by a slow delivery that the cron had timed out", async () => {
+    const f = await failed({ status: "queued", error: null });
+    cacheAccessToken(f.user.id, "at", 3600);
+    f.fake.set(downloadUrl("file"), () => new Response(new Uint8Array([0xff, 0xd8, 0xff])));
+    const ai = {
+      run: async () => {
+        await db().update(receipts).set({ status: "failed", error: "processing_timeout" }).where(eq(receipts.id, f.id));
+        expect((await f.post()).status).toBe(201);
+        throw new Error("3040: capacity");
+      },
+      toMarkdown: async () => { throw new Error("must not convert"); },
+    };
+    expect(await processReceipt({ db: db(), env: bindings(), app: { fetch: f.fake.fetch }, ai }, { receiptId: f.id, userId: f.user.id }, 1)).toEqual({ action: "ack" });
+    expect(await f.receipt()).toMatchObject({ status: "done", error: null });
+    expect(await f.entries()).toMatchObject([{ source: "manual", merchant: values.merchant }]);
   });
 });

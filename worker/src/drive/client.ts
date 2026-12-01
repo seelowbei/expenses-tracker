@@ -1,4 +1,5 @@
 // Minimal Google Drive v3 client (drive.file scope): create folder, multipart upload, download.
+import { z } from "zod";
 import type { Fetcher } from "../app-env";
 
 const FILES_URL = "https://www.googleapis.com/drive/v3/files";
@@ -6,11 +7,13 @@ const UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files";
 export const FOLDER_NAME = "Expense Receipts";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 
+const Forbidden = z.object({ error: z.object({ errors: z.array(z.object({ reason: z.string() })) }) });
+
 /** HTTP-level Drive failure. `kind` drives retry/disconnect handling; nothing here holds file content. */
 export class DriveError extends Error {
   constructor(
     readonly status: number,
-    readonly kind: "unauthorized" | "not_found" | "unavailable" | "other",
+    readonly kind: "unauthorized" | "not_found" | "unavailable" | "full" | "other",
   ) {
     super(`drive_${kind}_${status}`);
   }
@@ -20,8 +23,6 @@ function classify(status: number): DriveError["kind"] {
   if (status === 401) return "unauthorized";
   if (status === 404) return "not_found";
   if (status === 429 || status >= 500) return "unavailable";
-  // Drive reports per-user rate limits as 403 with reason userRateLimitExceeded; treat 403 as "other"
-  // except in callers that know better. Keep it simple until real traffic says otherwise.
   return "other";
 }
 
@@ -32,8 +33,20 @@ export class DriveFileTooLargeError extends Error {
 
 async function ensureOk(res: Response): Promise<Response> {
   if (res.ok) return res;
+  if (res.status === 403) throw new DriveError(403, await forbiddenKind(res));
   await res.body?.cancel();
   throw new DriveError(res.status, classify(res.status));
+}
+
+/** Drive says why in the body of a 403: a full Drive and rate limits are not permission problems. Never logged. */
+async function forbiddenKind(res: Response): Promise<DriveError["kind"]> {
+  try {
+    const parsed = Forbidden.safeParse(await res.json());
+    const reason = parsed.success ? parsed.data.error.errors[0]?.reason : undefined;
+    if (reason === "storageQuotaExceeded") return "full";
+    if (reason === "userRateLimitExceeded" || reason === "rateLimitExceeded") return "unavailable";
+  } catch { /* no readable reason */ }
+  return "other";
 }
 
 export interface DriveApi {

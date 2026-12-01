@@ -26,6 +26,13 @@ describe("downloadFile", () => {
     expect((err as DriveError).kind).toBe(kind);
   });
 
+  it.each([
+    ["storageQuotaExceeded", "full"], ["userRateLimitExceeded", "unavailable"], ["rateLimitExceeded", "unavailable"], ["insufficientFilePermissions", "other"],
+  ])("maps a 403 for %s to %s", async (reason, kind) => {
+    const google = fakeGoogle({ [downloadUrl("f")]: () => Response.json({ error: { code: 403, message: "m", errors: [{ domain: "d", reason, message: "m" }] } }, { status: 403 }) });
+    expect(await driveApi("at", google.fetch).downloadFile("f", 1024).catch((e: unknown) => e)).toMatchObject({ kind });
+  });
+
   it("rejects a file whose Content-Length is over the limit without reading it", async () => {
     let cancelled = false;
     const body = new ReadableStream<Uint8Array>({ pull(c) { c.enqueue(new Uint8Array(8)); }, cancel() { cancelled = true; } });
