@@ -1,6 +1,6 @@
 # Public beta release plan (5 users)
 
-Status: B0–B4 built (B4.5 skipped, D39), except that B4.8 and B4.9 wait for a rehearsal on staging. B5 to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
+Status: B0–B4 done (B4.5 skipped, D39). B5 to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
 
 ## Rules
 
@@ -138,8 +138,8 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.5 | Cloudflare rate-limiting rule | – | Skipped (D39) |
 | B4.6 | A way out for receipts that stay failed | – | Done |
 | B4.7 | Cap on custom categories per user | – | Done |
-| B4.8 | Operator account-deletion procedure | – | Written; rehearse (you) |
-| B4.9 | Re-apply deletions after a D1 restore | B4.8 | Written; rehearse (you) |
+| B4.8 | Operator account-deletion procedure | – | Done |
+| B4.9 | Re-apply deletions after a D1 restore | B4.8 | Done |
 | B4.10 | Triage the review's smaller gaps | – | Done |
 | B4.11 | Correct conflicting and outdated text | B4.10 | Done |
 | B4.12 | Hosted privacy and terms; agreement recorded at sign-in | B4.1 | Done (merged); staging check in B5.2 |
@@ -203,8 +203,8 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
 
 - [x] **B4.6** Receipts that stay failed (D32).
 - [x] **B4.7** At most 10 custom categories per user, as a condition inside the insert (D33).
-- [ ] **B4.8** Operator account deletion (D34): [procedure](../infrastructure/README.md#deleting-an-account-by-hand). *(you)* Rehearse it in B5.2.
-- [ ] **B4.9** Deletions after a D1 restore: [procedure](../infrastructure/README.md#restoring-d1). *(you)* Rehearse it in B5.2.
+- [x] **B4.8** Operator account deletion (D34): [procedure](../infrastructure/README.md#deleting-an-account-by-hand). Rehearsed on staging by the operator (reported Dec 2, 2026).
+- [x] **B4.9** Deletions after a D1 restore: [procedure](../infrastructure/README.md#restoring-d1). Rehearsed on staging by the operator (reported Dec 2, 2026).
 - [x] **B4.10** Triage.
   - Fixed: a full Drive is reported as such (`drive_full`), and rate limits that Drive sends as 403 count as `drive_unavailable`; the daily cron removes ended sessions; invocation logs are off (checked in B5.2); `pnpm --filter worker types` uses the sample template; B5.2 and B5.4 compare commits; B5.7 keeps security reports apart.
   - Decided: D35, D36, D37.
@@ -227,7 +227,7 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
   - CPU time of sign-in, uploads, retries, deletion, ledger reads, review, a large CSV export, the queue consumer and the cron in the Cloudflare dashboard, against 10 ms.
   - Retry cap, next day: upload the same damaged file again (accepted, one slot). Enter a failed receipt by hand. An 11th category of one's own is refused.
   - Logs: no request address or OAuth `code` in Workers Logs, the metadata of the app's own messages included. If there is, stop before B5.5. Check the Workers Logs pricing that applies from Dec 1, 2026.
-  - Rehearse [deleting an account by hand and restoring D1](../infrastructure/README.md#deleting-an-account-by-hand) (B4.8, B4.9).
+  - Done ahead of B5.2: the rehearsals of [deleting an account by hand and restoring D1](../infrastructure/README.md#deleting-an-account-by-hand) (B4.8, B4.9).
   - Rehearse the [kill switch](../infrastructure/README.md#kill-switch-public-beta), including the by-hand way, and restore the settings.
   - Covered by automated tests only: the neuron guard, Error 1027, and re-uploading after `drive_file_missing` (the file would have to be deleted in the seconds before processing).
 - [ ] **B5.3** *(you)* Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` (the final values, D31) are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
