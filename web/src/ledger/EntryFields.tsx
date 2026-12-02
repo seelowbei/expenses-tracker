@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { CategoryDto } from "../../../worker/src/contracts/categories";
 import { CurrencySelect } from "./CurrencySelect";
 import { SelectControl } from "./SelectControl";
-import type { EntryForm, FormErrors } from "./form";
+import { lineItemsCheck, type EntryForm, type FormErrors } from "./form";
 
 export const editorControl = "field w-full min-w-0";
 export const editorButton = "btn";
@@ -10,6 +10,7 @@ export const editorButton = "btn";
 export function EntryFields({ form, setForm, errors, categories, categoryAction }: {
   form: EntryForm; setForm: (form: EntryForm) => void; errors: FormErrors; categories: CategoryDto[]; categoryAction: ReactNode;
 }) {
+  const check = lineItemsCheck(form);
   const a11y = (field: string) => ({ id: `edit-${field}`, "aria-invalid": !!errors[field], "aria-describedby": errors[field] ? `error-${field}` : undefined });
   const error = (field: string) => errors[field] && <span id={`error-${field}`} className="block text-sm text-red-700 dark:text-red-300">{errors[field]}</span>;
   const input = (field: Exclude<keyof EntryForm, "line_items">, label: string, type = "text", maxLength?: number) => (
@@ -52,6 +53,11 @@ export function EntryFields({ form, setForm, errors, categories, categoryAction 
           <button type="button" className={editorButton} aria-label={`Remove line item ${i + 1}`} onClick={() => setForm({ ...form, line_items: form.line_items.filter((_, n) => n !== i) })}>Remove</button>
         </div>
       </div>)}
+      {check && (check.matches
+        ? <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Items add up to {check.sum} {form.currency}, matching the total.</p>
+        : <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+            Items add up to {check.sum} {form.currency}, but the total is {check.total} {form.currency} (difference {check.difference.startsWith("-") ? check.difference : `+${check.difference}`}). Check the amounts against the receipt; you can still save.
+          </p>)}
       {error("line_items")}
       <button type="button" className={editorButton} disabled={form.line_items.length >= 50} onClick={() => setForm({ ...form, line_items: [...form.line_items, { description: "", amount: "" }] })}>Add line item</button>
       <p className="text-xs text-slate-600 dark:text-slate-400">Use negative amounts for discounts. Up to 50 items.</p>

@@ -60,3 +60,19 @@ export function formPatch(form: EntryForm, entry: LedgerDetail, currencyConfirme
   }));
   return { patch: { ...fields, expected_updated_at: entry.updated_at, confirm_review: true, ...(currencyChanged ? { confirm_currency: true } : {}) } };
 }
+
+/** Live check for the editor: do the line items add up to the total (or total minus tax, for tax-exclusive receipts)?
+ * Exact in minor units and advisory only: the spec does not rerun extraction heuristics on human saves. */
+export function lineItemsCheck(form: EntryForm): { sum: string; total: string; difference: string; matches: boolean } | null {
+  if (!form.line_items.length || !supportedCurrencies.includes(form.currency)) return null;
+  try {
+    const sum = form.line_items.reduce((acc, item) => acc + decimalToMinor(item.amount, form.currency), 0);
+    const total = decimalToMinor(form.total, form.currency);
+    const tax = form.tax.trim() ? decimalToMinor(form.tax, form.currency) : 0;
+    const matches = sum === total || (tax !== 0 && sum === total - tax);
+    const fmt = (minor: number) => minorToDecimal(minor, form.currency);
+    return { sum: fmt(sum), total: fmt(total), difference: fmt(sum - total), matches };
+  } catch {
+    return null; // a field is not a valid amount yet; its own error covers it
+  }
+}
