@@ -143,7 +143,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.10 | Triage the review's smaller gaps | – | Done |
 | B4.11 | Correct conflicting and outdated text | B4.10 | Done |
 | B4.12 | Hosted privacy and terms; agreement recorded at sign-in | B4.1 | Done (merged); staging check in B5.2 |
-| B5.7 (you) | Private contact on the public pages | B4.1 | Chosen; add it to the hosted pages |
+| B5.7 (you) | Private contact on the public pages | B4.1 | Done (Dec 2, 2026) |
 | B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except the B4.8–B4.9 rehearsals, B5.7 | Done (Dec 2, 2026): all green, no findings |
 | B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
 | B5.3 (you) | Confirm production config | B5.2 | To do |
@@ -217,7 +217,7 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
 
 ### B5 — Release (last, in this order)
 
-- [ ] **B5.7** *(you)* Chosen on Dec 2, 2026: a dedicated Gmail address (not written here: the repository is public). Add it to the hosted `/privacy` and `/terms` on staging and production. The "blocked" and "beta full" notices in the app link to the privacy policy for it; check them in B5.2. Original task: choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. GitHub's private vulnerability reporting (`SECURITY.md`) is for security reports only: keep the two apart. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
+- [x] **B5.7** *(you)* Done on Dec 2, 2026: the address is in the hosted privacy policy ("Data protection contact") and terms ("Contact"), on staging and production. Chosen on Dec 2, 2026: a dedicated Gmail address (not written here: the repository is public). Add it to the hosted `/privacy` and `/terms` on staging and production. The "blocked" and "beta full" notices in the app link to the privacy policy for it; check them in B5.2. Original task: choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. GitHub's private vulnerability reporting (`SECURITY.md`) is for security reports only: keep the two apart. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
 - [x] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B4. Merge any update to the deploy workflow's actions before B5.2 or after B5.6, not in between: CI does not run a real deploy with them.
   Done on Dec 2, 2026, at `0cbd276`:
   - Worker tests 770/770; worker, web and infrastructure typechecks pass; the web build and Worker bundle succeed.
@@ -237,7 +237,7 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
   - Covered by automated tests only: the neuron guard, Error 1027, and re-uploading after `drive_file_missing` (the file would have to be deleted in the seconds before processing).
 - [ ] **B5.3** *(you)* Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` (the final values, D31) are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
 - [ ] **B5.4** *(you)* Note the time (the point to restore D1 to), check that nothing but documents changed since the commit checked in B5.2 (otherwise repeat the checks it affects), then with B4.8 and B4.9 done, publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
-  *Done when:* migrations `0004` and `0005` are applied, existing ledgers and receipts still open, the owner has no daily limit, the second user has 5 slots, and the user count is known and below 5.
+  *Done when:* migrations `0004`, `0005` and `0006` are applied, existing ledgers and receipts still open, the owner has no daily limit, the second user has 5 slots, and the user count is known and below 5.
 - [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 and B5.7 are done and the release is live. Never publish the staging one.
   - First confirm that the console lists `drive.file` as non-sensitive. If not, stop.
   - Brand verification is optional; without it Google shows the domain, not the name and logo. It needs a verified domain, a home page that is not only a login page, and a privacy policy on the same domain. It typically takes 2–3 business days, and the result lapses if not published within 7 days.
