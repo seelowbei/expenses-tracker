@@ -7,16 +7,13 @@ import type { AiClient } from "../src/agent/extract";
 import { sha256Hex } from "../src/lib/encoding";
 import { SESSION_COOKIE } from "../src/auth/session";
 import { getDb } from "../src/db/client";
-import { aiUsage, categories, deletedAccounts, receipts, users } from "../src/db/schema";
+import { aiUsage, blockedEmails, categories, deletedAccounts, receipts, users } from "../src/db/schema";
 import { cacheAccessToken, clearAccessTokenCache, withDrive } from "../src/drive/access";
 import type { Bindings } from "../src/env";
 import { runParkCron } from "../src/pipeline/cron";
 import { handleQueue } from "../src/pipeline/queue";
 import type { ReceiptMessage } from "../src/pipeline/message";
-import {
-  bindings, d1WithHook, db, deleteAccountAs, downloadUrl, dumpDatabase, fakeGoogle, fakeQueue, json, makeApp, ORIGIN, requestWithEnv, seedUser,
-  setCookies, TOKEN_URL, UPLOAD_URL,
-} from "./helpers";
+import { bindings, blockEmails, d1WithHook, db, deleteAccountAs, downloadUrl, dumpDatabase, fakeGoogle, fakeQueue, json, makeApp, ORIGIN, requestWithEnv, seedUser, setCookies, TOKEN_URL, UPLOAD_URL } from "./helpers";
 
 beforeEach(async () => {
   clearAccessTokenCache();
@@ -317,11 +314,18 @@ describe("consumer", () => {
 
   it("acks when a blocked account goes before its receipt is parked", async () => {
     const t = await queued();
+    await blockEmails("leaver@example.com");
     let updates = 0;
-    const DB = d1WithHook(/^update "receipts"/i, async () => { if (++updates === 2) await t.remove(); });
+    // Unblocked and deleted in another tab between the block check and the park: a blocked user cannot delete.
+    const DB = d1WithHook(/^update "receipts"/i, async () => {
+      if (++updates === 2) {
+        await db().delete(blockedEmails);
+        await t.remove();
+      }
+    });
     let action = "none";
     const msg = { body: t.message, attempts: 1, ack: () => { action = "ack"; }, retry: () => { action = "retry"; } };
-    await handleQueue({ messages: [msg] } as unknown as MessageBatch<ReceiptMessage>, bindings({ DB, BLOCKED_EMAILS: "leaver@example.com" }),
+    await handleQueue({ messages: [msg] } as unknown as MessageBatch<ReceiptMessage>, bindings({ DB }),
       { app: { fetch: t.google.fetch }, ai: { run: () => Promise.reject(new Error("unexpected")), toMarkdown: () => Promise.reject(new Error("unexpected")) } });
     expect(action).toBe("ack");
     await t.expectGone();
@@ -363,7 +367,8 @@ describe("daily cron", () => {
       const t = await setup();
       const id = await addReceipt(t.user.id, { retryAfter: "2020-01-01T00:05:00.000Z", error: "ai_quota" });
       const queue = fakeQueue();
-      await runParkCron(getDb(d1WithHook(sql, t.remove)), queue.queue, accessPolicy({}));
+      const hooked = getDb(d1WithHook(sql, t.remove));
+      await runParkCron(hooked, queue.queue, accessPolicy({}, hooked));
       await t.expectGone();
       // At most a message that the consumer drops.
       for (const message of queue.sent) {

@@ -1,5 +1,6 @@
 import { applyD1Migrations, type D1Migration } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { afterEach } from "vitest";
 
 declare global {
   namespace Cloudflare {
@@ -12,3 +13,8 @@ declare global {
 
 // Idempotent: applyD1Migrations skips migrations already recorded in d1_migrations.
 await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+
+// Blocks match addresses, which tests reuse freely: a block must never outlive the test that added it.
+afterEach(async () => {
+  await env.DB.exec("DELETE FROM blocked_emails");
+});

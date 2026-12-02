@@ -9,7 +9,7 @@ import type { Bindings } from "../src/env";
 import { nextSingaporeMidnight, singaporeDay } from "../src/lib/singapore-day";
 import { runParkCron } from "../src/pipeline/cron";
 import { processReceipt } from "../src/pipeline/process";
-import { bindings, db, d1WithHook, downloadUrl, fakeGoogle, fakeQueue, json, makeApp, ORIGIN, requestWithEnv, seedUser, UPLOAD_URL } from "./helpers";
+import { bindings, blockEmails, d1WithHook, db, downloadUrl, fakeGoogle, fakeQueue, json, makeApp, ORIGIN, requestWithEnv, seedUser, UPLOAD_URL } from "./helpers";
 
 const OWNER = "owner@example.com";
 // 23:30 in Singapore, 15:30 UTC: the Singapore midnight is next, and the UTC one is not.
@@ -347,7 +347,8 @@ describe("POST /api/receipts allowance", () => {
   });
 
   it("keeps blocking ahead of the allowance, for the owner too", async () => {
-    const t = await setup({ email: OWNER, env: { BLOCKED_EMAILS: OWNER } });
+    const t = await setup({ email: OWNER });
+    await blockEmails(OWNER);
     expect((await t.upload(jpeg())).status).toBe(401);
     expect(await events(t.user.id)).toHaveLength(0);
   });
@@ -627,7 +628,7 @@ describe("POST /api/receipts/:id/retry allowance", () => {
     expect(await deliver("busy", 2)).toMatchObject({ action: "retry" });
     expect(await deliver("4006: you have used up your daily free allocation of 10,000 neurons", 3)).toEqual({ action: "ack" });
     expect(await row(id)).toMatchObject({ status: "queued", error: "ai_quota", retryAfter: "2026-12-02T00:05:00.000Z" });
-    await runParkCron(db(), t.queue.queue, accessPolicy(t.env), new Date("2026-12-02T00:05:00.000Z"));
+    await runParkCron(db(), t.queue.queue, accessPolicy(t.env, db()), new Date("2026-12-02T00:05:00.000Z"));
     expect(await row(id)).toMatchObject({ status: "queued", retryAfter: null });
     expect(await deliver("busy", 4)).toEqual({ action: "ack" });
     expect(await row(id)).toMatchObject({ status: "failed", error: "ai_error" });

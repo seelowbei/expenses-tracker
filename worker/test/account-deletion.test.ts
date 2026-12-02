@@ -5,15 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessPolicy } from "../src/auth/access-policy";
 import { decryptToken, deletedAccountHash, encryptToken, signValue } from "../src/auth/crypto";
 import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/session";
-import { aiUsage, categories, deletedAccounts, ledgerEntries, receipts, sessions, usageEvents, users } from "../src/db/schema";
+import { aiUsage, blockedEmails, categories, deletedAccounts, ledgerEntries, receipts, sessions, usageEvents, users } from "../src/db/schema";
 import { cacheAccessToken, clearAccessTokenCache, withDrive } from "../src/drive/access";
 import type { Bindings } from "../src/env";
 import worker from "../src/index";
 import { runDailyCron } from "../src/pipeline/cron";
-import {
-  bindings, d1WithHook, db, deleteAccountAs, dumpDatabase, fakeGoogle, fakeQueue, FOLDER_URL, json, makeApp, ORIGIN, requestWithEnv, REVOKE_URL,
-  seedUser, setCookies, signIn, tablesWithUserId, TOKEN_URL, tokenResponse,
-} from "./helpers";
+import { bindings, blockEmails, d1WithHook, db, deleteAccountAs, dumpDatabase, fakeGoogle, fakeQueue, FOLDER_URL, json, makeApp, ORIGIN, requestWithEnv, REVOKE_URL, seedUser, setCookies, signIn, tablesWithUserId, TOKEN_URL, tokenResponse } from "./helpers";
 
 // 23:30 in Singapore, 15:30 UTC.
 const NOW = new Date("2026-12-01T15:30:00.000Z");
@@ -166,7 +163,8 @@ describe("DELETE /api/me: the deletion", () => {
   it("is out of reach of a blocked account, the owner included", async () => {
     const user = await seedUser({ email: "blocked@example.com" });
     const g = google();
-    const res = await remove(g, user.cookie, { env: { BLOCKED_EMAILS: "blocked@example.com", OWNER_EMAIL: "blocked@example.com" } });
+    await blockEmails("blocked@example.com");
+    const res = await remove(g, user.cookie, { env: { OWNER_EMAIL: "blocked@example.com" } });
     expect([res.status, await res.json()]).toEqual([401, { error: "account_blocked" }]);
     expect(await userRow(user.id)).toBeDefined();
     expect(await blocks()).toEqual([]);
@@ -314,7 +312,7 @@ describe("deleted_accounts", () => {
     await db().insert(deletedAccounts).values([
       { subHash: "past", expiresAt: "2026-11-30T16:00:00.000Z" }, { subHash: "now", expiresAt: MIDNIGHT }, { subHash: "future", expiresAt: "2026-12-02T16:00:00.000Z" },
     ]);
-    await runDailyCron(db(), fakeQueue().queue, accessPolicy({}), new Date(MIDNIGHT));
+    await runDailyCron(db(), fakeQueue().queue, accessPolicy({}, db()), new Date(MIDNIGHT));
     expect((await blocks()).map((b) => b.subHash)).toEqual(["future"]);
     vi.setSystemTime(new Date("2026-12-03T00:05:00.000Z"));
     await worker.scheduled({} as ScheduledController, bindings({ RECEIPT_QUEUE: fakeQueue().queue }));
@@ -327,7 +325,7 @@ describe("deleted_accounts", () => {
     const { getDb } = await import("../src/db/client");
     const broken = getDb(d1WithHook(/^delete from "deleted_accounts"/i, async () => { throw new Error("D1 down"); }));
     const queue = fakeQueue();
-    expect((await runDailyCron(broken, queue.queue, accessPolicy({}), NOW)).resent).toBe(1);
+    expect((await runDailyCron(broken, queue.queue, accessPolicy({}, broken), NOW)).resent).toBe(1);
     expect(queue.sent).toHaveLength(1);
   });
 });
@@ -407,7 +405,9 @@ describe("signing up again", () => {
 
   it("still reports a block first, and a full beta to everyone else", async () => {
     const sub = await deleted();
-    expect((await signInAs(sub, { env: { BLOCKED_EMAILS: "alice@example.com" } })).location).toBe("/?error=account_blocked");
+    await blockEmails("alice@example.com");
+    expect((await signInAs(sub)).location).toBe("/?error=account_blocked");
+    await db().delete(blockedEmails);
     expect((await signInAs(sub, { env: { MAX_USERS: "0" } })).location).toBe("/?error=account_recently_deleted");
     expect((await signInAs("sub-newcomer", { env: { MAX_USERS: "0" } })).location).toBe("/?error=signup_full");
   });

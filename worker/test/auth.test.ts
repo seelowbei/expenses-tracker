@@ -9,7 +9,7 @@ import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/sess
 import { sessions, users } from "../src/db/schema";
 import type { Bindings } from "../src/env";
 import { clearAccessTokenCache } from "../src/drive/access";
-import { ALL_SCOPES, cookieValue, d1WithHook, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, REVOKE_URL, seedUser, setCookies, signIn, TOKEN_URL, tokenResponse } from "./helpers";
+import { ALL_SCOPES, blockEmails, cookieValue, d1WithHook, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, REVOKE_URL, seedUser, setCookies, signIn, TOKEN_URL, tokenResponse } from "./helpers";
 
 beforeEach(() => clearAccessTokenCache());
 
@@ -224,12 +224,15 @@ describe("GET /api/me", () => {
 });
 
 describe("blocked accounts", () => {
-  const block = (email: string) => ({ BLOCKED_EMAILS: `someone-else@example.com, ${email}` });
+  const block = async (email: string) => {
+    await blockEmails("someone-else@example.com", email);
+    return {};
+  };
 
   it("refuses a new sign-in, storing nothing and creating no folder", async () => {
     const sub = `sub-${crypto.randomUUID()}`;
     const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub, email: "Blocked@Example.com", refreshToken: "rt" }) });
-    const { res } = await signIn(google, "/auth/google", block("bLOCKED@example.com"));
+    const { res } = await signIn(google, "/auth/google", await block("bLOCKED@example.com"));
     expect(res.headers.get("Location")).toBe("/?error=account_blocked");
     expect(setCookies(res).has(SESSION_COOKIE)).toBe(false);
     expect(google.callsTo(FOLDER_URL)).toEqual([]);
@@ -239,7 +242,7 @@ describe("blocked accounts", () => {
   it("says so even when Drive access was not granted or no refresh token came back", async () => {
     for (const over of [{ scope: "openid email profile", refreshToken: "rt" }, {}]) {
       const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: "s-blocked", email: "blocked@example.com", ...over }) });
-      const { res } = await signIn(google, "/auth/google", block("blocked@example.com"));
+      const { res } = await signIn(google, "/auth/google", await block("blocked@example.com"));
       expect(res.headers.get("Location")).toBe("/?error=account_blocked");
     }
   });
@@ -251,7 +254,7 @@ describe("blocked accounts", () => {
     const seeded = await seedUser({ email: stored });
     const before = await db().select().from(users).where(eq(users.id, seeded.id)).get();
     const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: `sub-${seeded.id}`, email: current, refreshToken: "rt-2" }) });
-    const { res } = await signIn(google, "/auth/google", block(blocked));
+    const { res } = await signIn(google, "/auth/google", await block(blocked));
     expect(res.headers.get("Location")).toBe("/?error=account_blocked");
     expect(await db().select().from(users).where(eq(users.id, seeded.id)).get()).toEqual(before);
     expect(await validateSession(db(), seeded.token)).toBeNull();
@@ -259,7 +262,7 @@ describe("blocked accounts", () => {
 
   it("blocks the owner too", async () => {
     const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: "s-owner", email: "owner@example.com", refreshToken: "rt" }) });
-    const { res } = await signIn(google, "/auth/google", { OWNER_EMAIL: "owner@example.com", ...block("owner@example.com") });
+    const { res } = await signIn(google, "/auth/google", { OWNER_EMAIL: "owner@example.com", ...(await block("owner@example.com")) });
     expect(res.headers.get("Location")).toBe("/?error=account_blocked");
   });
 
@@ -275,7 +278,7 @@ describe("blocked accounts", () => {
       const { cookie, token, id } = await seedUser({ email });
       const second = await createSession(db(), id);
       const { app, fake } = makeApp();
-      const request = requestWithEnv(app, block(email));
+      const request = requestWithEnv(app, await block(email));
       const res = await request(path, { method, headers: { Cookie: cookie, Origin: ORIGIN } });
       expect(res.status, `${method} ${path}`).toBe(401);
       expect(await res.json()).toEqual({ error: "account_blocked" });
@@ -287,10 +290,23 @@ describe("blocked accounts", () => {
     }
   });
 
+  it("uses the blocked_emails table: refuses sign-in and ends a session on the next request", async () => {
+    const { cookie, token, id } = await seedUser({ email: "table-blocked@example.com" });
+    await blockEmails("table-blocked@example.com");
+    const res = await requestWithEnv(makeApp().app, {})("/api/me", { headers: { Cookie: cookie } });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "account_blocked" });
+    expect(await validateSession(db(), token)).toBeNull();
+
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: `sub-${id}`, email: "Table-Blocked@example.com", refreshToken: "rt" }) });
+    const signedIn = await signIn(google, "/auth/google", {});
+    expect(signedIn.res.headers.get("Location")).toBe("/?error=account_blocked");
+  });
+
   it("does not re-issue the cookie when the session was due for renewal", async () => {
     const { cookie, id } = await seedUser({ email: "renew@example.com" });
     await db().update(sessions).set({ expiresAt: new Date(Date.now() + 60_000).toISOString() }).where(eq(sessions.userId, id));
-    const res = await requestWithEnv(makeApp().app, block("renew@example.com"))("/api/me", { headers: { Cookie: cookie } });
+    const res = await requestWithEnv(makeApp().app, await block("renew@example.com"))("/api/me", { headers: { Cookie: cookie } });
     expect(res.headers.getSetCookie().filter((c) => c.startsWith(SESSION_COOKIE))).toHaveLength(1);
     expect(setCookies(res).get(SESSION_COOKIE)).toMatch(/Max-Age=0/);
   });
@@ -477,7 +493,8 @@ describe("revokeToken", () => {
   describe("on a refused sign-in", () => {
     afterEach(() => vi.restoreAllMocks());
     const full = { MAX_USERS: "0" };
-    const blocked = { BLOCKED_EMAILS: "refused@example.com" };
+    const blocked = {};
+    const blockRefused = () => blockEmails("refused@example.com");
     const refused = (refreshToken?: string, revoke: (req: Request) => Response | Promise<Response> = () => new Response(null, { status: 200 })) => {
       const sub = `sub-${crypto.randomUUID()}`;
       return {
@@ -488,6 +505,7 @@ describe("revokeToken", () => {
     const revoked = (google: ReturnType<typeof fakeGoogle>) => google.callsTo(REVOKE_URL).map((c) => new URLSearchParams(c.body).get("token"));
 
     it.each([["signup_full", full], ["account_blocked", blocked]])("revokes the refresh token on %s, logging neither token nor address", async (code, env) => {
+      if (env === blocked) await blockRefused();
       const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
       const { google, sub } = refused(SECRET);
       const { res } = await signIn(google, "/auth/google", env);
@@ -501,6 +519,7 @@ describe("revokeToken", () => {
 
     it("revokes the access token when there is no refresh token", async () => {
       const { google, sub } = refused();
+      await blockRefused();
       await signIn(google, "/auth/google", blocked);
       expect(revoked(google)).toEqual([`at-${sub}`]);
     });
@@ -513,6 +532,7 @@ describe("revokeToken", () => {
 
     it("revokes nothing for a blocked account that stays registered", async () => {
       const seeded = await seedUser({ email: "refused@example.com" });
+      await blockRefused();
       const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: `sub-${seeded.id}`, email: "refused@example.com", refreshToken: SECRET }) });
       expect((await signIn(google, "/auth/google", blocked)).res.headers.get("Location")).toBe("/?error=account_blocked");
       expect(revoked(google)).toEqual([]);

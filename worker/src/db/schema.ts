@@ -1,6 +1,7 @@
 // Drizzle schema for D1. Mirrors "Data model (D1)" in the technical spec; keep them in sync.
 // Migrations are generated from this file (`pnpm db:generate`) and must stay additive.
-import { index, integer, real, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import { check, index, integer, real, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
@@ -153,6 +154,20 @@ export const deletedAccounts = sqliteTable("deleted_accounts", {
   subHash: text("sub_hash").primaryKey(), // hex, deletedAccountHash()
   expiresAt: text("expires_at").notNull(), // the next Singapore midnight, ISO-8601 UTC
 });
+
+/**
+ * The block list (spec, "Public beta"), managed by hand with `wrangler d1 execute`; no API writes it. No user_id: a
+ * block outlives the account and also stops an address that never signed up. The check rejects addresses that
+ * normalizeEmail() would change, so a hand-typed row cannot silently fail to match.
+ */
+export const blockedEmails = sqliteTable(
+  "blocked_emails",
+  {
+    email: text("email").primaryKey(),
+    createdAt: text("created_at").notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`),
+  },
+  (t) => [check("blocked_emails_normalized", sql`${t.email} <> '' AND ${t.email} = lower(trim(${t.email}))`)],
+);
 
 export type User = typeof users.$inferSelect;
 export type Receipt = typeof receipts.$inferSelect;

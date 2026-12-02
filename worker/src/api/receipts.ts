@@ -139,7 +139,7 @@ receiptRoutes.post("/", async (c) => {
   const sha256 = await sha256Hex(bytes);
 
   // The limits are checked by the writes below, never before: at the limit, a duplicate must still get its 409.
-  const limit = accessPolicy(c.env).dailyLimit(user.email);
+  const limit = accessPolicy(c.env, c.var.db).dailyLimit(user.email);
   const now = new Date();
   const info = { mimeType: mime, sizeBytes: file.size, sha256 };
   const existing = await db
@@ -218,7 +218,7 @@ receiptRoutes.post("/:id/retry", async (c) => {
     return c.json({ error: "reupload_required", receiptId: id }, 409);
   }
   const now = new Date();
-  const result = await retryFailed(db, user.id, id, accessPolicy(c.env).dailyLimit(user.email), now);
+  const result = await retryFailed(db, user.id, id, accessPolicy(c.env, c.var.db).dailyLimit(user.email), now);
   if (result === "not_retryable") return c.json({ error: result, receiptId: id }, 409);
   if (result !== "queued") return refuse(c, result, id, now);
   await enqueueOrPark(c.env.RECEIPT_QUEUE, db, { receiptId: id, userId: user.id });

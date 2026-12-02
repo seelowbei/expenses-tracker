@@ -174,6 +174,13 @@ CREATE TABLE deleted_accounts (
   sub_hash    TEXT PRIMARY KEY,              -- keyed hash of the Google subject, hex
   expires_at  TEXT NOT NULL                  -- next Singapore midnight, ISO-8601 UTC
 );
+
+-- The block list (see "Public beta"), edited by hand with `wrangler d1 execute`; no API writes it.
+-- No user_id: a block outlives the account and also stops an address that never signed up.
+CREATE TABLE blocked_emails (
+  email       TEXT PRIMARY KEY,              -- trimmed, ASCII-lowercased (enforced by a CHECK)
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
 ```
 
 **Why one row per call:** a receipt can take an extraction call, a repair call, a PDF conversion, and further calls on queue retries. Per-call rows give per-receipt cost (`SUM … GROUP BY receipt_id`), daily neurons against the free cap (`SUM(neurons_est) … GROUP BY substr(created_at, 1, 10)`, UTC days match the quota reset), and repair and failure rates, without double counting. Tokens are stored alongside the estimate so neurons can be recomputed if Cloudflare changes its rates.
@@ -349,7 +356,6 @@ In code once its task is marked Done in `documents/Beta release plan.md`, which 
 | Binding | Pulumi key | Kind | If unset |
 | --- | --- | --- | --- |
 | `OWNER_EMAIL` | `ownerEmail` | secret | Nobody is the owner |
-| `BLOCKED_EMAILS` | `blockedEmails` | secret, comma-separated | Nobody blocked |
 | `MAX_USERS` | `maxUsers` | plain text (production: 5) | 0: no new accounts |
 | `DAILY_UPLOAD_LIMIT` | `dailyUploadLimit` | plain text (5) | 0: no uploads except the owner's |
 
@@ -357,7 +363,13 @@ Emails match case-insensitively against the Google-verified address stored at th
 
 **User cap.** The cap counts rows in `users`, so deleting an account frees its place. Existing users can always sign in. The owner counts but is never refused. New accounts are created by one conditional insert, so concurrent sign-ins cannot exceed the cap. A refusal is `signup_full`; it stores nothing and creates no Drive folder.
 
-**Blocking.** Blocked accounts get `account_blocked` at sign-in and on every `/api/*` request, which also ends their sessions. The queue consumer and the cron skip their receipts before any Drive or AI call: the consumer parks the receipt (`queued`, `error='account_blocked'`, `retry_after` set) and acks, and the cron does not send a blocked user's receipts at all, so they wait unchanged and the first cron run after an unblock sends them. Blocking applies to the owner too. At sign-in both the address from Google and the stored one are checked, so changing the Google address does not lift a block.
+**Blocking.** An address is blocked when it is in the `blocked_emails` table, which replaced the `BLOCKED_EMAILS` binding on Dec 2, 2026. The table is managed by hand, with no deploy and no UI:
+
+```bash
+pnpm --filter worker exec wrangler d1 execute expense-production --remote --command "INSERT INTO blocked_emails (email) VALUES ('someone@example.com')"
+```
+
+Deleting the row unblocks. The `CHECK` refuses a row with capitals or surrounding spaces, so a typed address cannot silently fail to match. Every check reads D1, so a block takes effect on the next request. Blocked accounts get `account_blocked` at sign-in and on every `/api/*` request, which also ends their sessions. The queue consumer and the cron skip their receipts before any Drive or AI call: the consumer parks the receipt (`queued`, `error='account_blocked'`, `retry_after` set) and acks, and the cron does not send a blocked user's receipts at all, so they wait unchanged and the first cron run after an unblock sends them. Blocking applies to the owner too. At sign-in both the address from Google and the stored one are checked, so changing the Google address does not lift a block.
 
 Addresses are trimmed and lowercased for ASCII letters only, both when stored and when compared, so a non-ASCII look-alike never matches.
 
@@ -469,7 +481,7 @@ The two highest-value secrets are the users' Google refresh tokens. They are enc
 - **ID token signature:** not verified. The ID token comes straight from Google's token endpoint over TLS in the code exchange, which OIDC Core 3.1.3.7 allows; `iss`, `aud`, `exp` and `iat` are still checked. Accepted.
 - **Rate limiting:** none on `/auth/*` or the API beyond the daily allowance. Every `/api/*` route except `/api/health` and the local-only dev routes needs a session, and `/auth/google` only sets a short-lived state cookie. A rate-limit binding is outside the products this design allows (Workers, D1, Queues, Workers AI, static assets); Cloudflare's DDoS protection still applies. The public beta keeps it that way (plan, D39): a free-plan WAF rule cannot be limited to this app's hostnames, so it would also block the operator's other apps on the zone. Revisit if abuse shows.
 - **Who can sign in:** the app has no email allow-list.
-  - **Staging and local:** their Google project stays in Testing, so Google lets only the owner and listed testers authorize. That list is the only gate: never publish this consent screen. Removing a tester does not end their sessions, so also add them to `BLOCKED_EMAILS`. Refresh tokens expire after 7 days, so testers reconnect weekly.
+  - **Staging and local:** their Google project stays in Testing, so Google lets only the owner and listed testers authorize. That list is the only gate: never publish this consent screen. Removing a tester does not end their sessions, so also add them to `blocked_emails`. Refresh tokens expire after 7 days, so testers reconnect weekly.
   - **Production:** its project is published as In production, and any Google account can sign up until `MAX_USERS` is reached. Until the release with the cap and block list is live **and** staging has moved to its own project, it must stay in Testing: the code before that has no sign-up limit of its own.
 
 ## Limits, cost & failure handling
@@ -580,7 +592,7 @@ Wrangler is no longer the deployment source. It runs local dev, bundles the Work
 **Secrets**
 
 - Deployed (per stack, `pulumi config set --secret <key> -s <stack>` in `infrastructure/services`): `googleClientId`, `googleClientSecret`, `tokenEncKey` (32 random bytes, base64: `openssl rand -base64 32`) and `sessionSecret` (signs the OAuth state cookie). They become the Worker secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENC_KEY` and `SESSION_SECRET`.
-- Beta: optional secrets `ownerEmail` and `blockedEmails`, and plain `maxUsers` and `dailyUploadLimit` (see "Public beta").
+- Beta: optional secret `ownerEmail`, and plain `maxUsers` and `dailyUploadLimit` (see "Public beta").
 - Non-secret per stack: `appOrigin`, `customDomain` + `zoneName` (`appOrigin` must be `https://<customDomain>`).
 - Local: `worker/.dev.vars` (git-ignored) with the same names in upper case.
 
@@ -649,7 +661,7 @@ The biggest risk is extraction accuracy from the free open-source vision model. 
 | Neuron cost per receipt higher than estimated | Free cap at fewer than 100 receipts/day | Measure in M1; track daily from `ai_usage`; cut repair calls with a stricter prompt; resize images harder; upgrade to Paid ($5) |
 | Free-plan CPU (10 ms) exceeded on upload | Error 1102 / failed uploads | Client-side resize; resumable upload straight to Drive for large files |
 | Staging's OAuth project stays in Testing (it is the access control) | Max 100 test users; 7-day refresh-token expiry, so a weekly Drive reconnect | Accepted for testers. Production uses its own published project |
-| Public sign-ups | AI quota exhausted or abuse | 5-user cap, 5 slots a day, 3 retries per receipt, `BLOCKED_EMAILS`, neuron guard; `maxUsers=0` stops sign-ups |
+| Public sign-ups | AI quota exhausted or abuse | 5-user cap, 5 slots a day, 3 retries per receipt, `blocked_emails`, neuron guard; `maxUsers=0` stops sign-ups |
 | User revokes Drive access or deletes files | Broken receipt links | D1 is source of truth; reconnect prompt; link marked unavailable |
 | Drive API Terms on storing app content in Drive | Policy issue at verification | Files are uploaded by the user into their own Drive; confirm wording before submitting |
 

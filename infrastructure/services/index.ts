@@ -109,7 +109,6 @@ const worker = new cloudflare.WorkersScript("worker", {
     { type: "secret_text", name: "TOKEN_ENC_KEY", text: secret("tokenEncKey") },
     { type: "secret_text", name: "SESSION_SECRET", text: secret("sessionSecret") },
     ...optionalSecret("OWNER_EMAIL", "ownerEmail"),
-    ...optionalSecret("BLOCKED_EMAILS", "blockedEmails"),
     ...optionalText("MAX_USERS", "maxUsers"),
     ...optionalText("DAILY_UPLOAD_LIMIT", "dailyUploadLimit"),
     // Where the hosted privacy policy and terms are (spec, "Privacy and terms"). Their copy changes without a deploy.

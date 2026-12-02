@@ -74,7 +74,7 @@ authRoutes.get("/google/callback", async (c) => {
 
   const db = c.var.db;
   const email = normalizeEmail(result.claims.email);
-  const policy = accessPolicy(c.env);
+  const policy = accessPolicy(c.env, db);
   const existing = await db.select().from(users).where(eq(users.googleSub, result.claims.sub)).get();
   /** Refuses a sign-in that has no account: the grant it has just received is handed back, best effort. */
   const refuseNew = async (code: string) => {
@@ -85,7 +85,7 @@ authRoutes.get("/google/callback", async (c) => {
   };
 
   // The stored address is checked too: changing the Google address must not lift a block.
-  if (policy.isBlocked(email) || (existing && policy.isBlocked(existing.email))) {
+  if ((await policy.blockedAmong(existing ? [email, existing.email] : [email])).size > 0) {
     if (!existing) return refuseNew("account_blocked");
     await deleteUserSessions(db, existing.id);
     return fail("account_blocked");

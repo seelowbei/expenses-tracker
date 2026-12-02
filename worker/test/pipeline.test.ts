@@ -1,13 +1,13 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AiClient } from "../src/agent/extract";
-import { aiUsage, categories, ledgerEntries, receipts, users } from "../src/db/schema";
+import { aiUsage, blockedEmails, categories, ledgerEntries, receipts, users } from "../src/db/schema";
 import { cacheAccessToken, clearAccessTokenCache } from "../src/drive/access";
 import type { ReceiptMessage } from "../src/pipeline/message";
 import { MAX_UPLOAD_BYTES } from "../src/lib/sniff";
 import { processReceipt } from "../src/pipeline/process";
 import { handleQueue } from "../src/pipeline/queue";
-import { bindings, db, downloadUrl, fakeGoogle, makeApp, ORIGIN, seedUser } from "./helpers";
+import { bindings, blockEmails, db, downloadUrl, fakeGoogle, makeApp, ORIGIN, seedUser } from "./helpers";
 
 beforeEach(() => clearAccessTokenCache());
 
@@ -450,15 +450,15 @@ describe("handleQueue", () => {
 });
 
 describe("processReceipt: blocked account", () => {
-  const block = { BLOCKED_EMAILS: "pipeline-blocked@example.com" };
 
   it.each(["queued", "processing"] as const)("parks a %s receipt without any Drive or AI call, then recovers when unblocked", async (status) => {
     const { user, id, google, run } = await setup({ status });
     await db().update(users).set({ email: "pipeline-blocked@example.com" }).where(eq(users.id, user.id));
+    await blockEmails("pipeline-blocked@example.com");
     clearAccessTokenCache(); // a token refresh would show up as a Google call
     const { ai, calls } = fakeAi([reply()]);
     const runBlocked = () =>
-      processReceipt({ db: db(), env: bindings(block), app: { fetch: google.fetch }, ai, now }, { receiptId: id, userId: user.id }, 1);
+      processReceipt({ db: db(), env: bindings(), app: { fetch: google.fetch }, ai, now }, { receiptId: id, userId: user.id }, 1);
 
     expect(await runBlocked()).toEqual({ action: "ack" });
     const parked = await receiptRow(id);
@@ -471,18 +471,32 @@ describe("processReceipt: blocked account", () => {
     expect(await usageFor(id)).toEqual([]);
 
     // Unblocked: what the cron does, then a normal delivery.
+    await db().delete(blockedEmails);
     await db().update(receipts).set({ retryAfter: null, error: null }).where(eq(receipts.id, id));
     cacheAccessToken(user.id, "at-cached", 3600);
     expect(await run(ai)).toEqual({ action: "ack" });
     expect(await receiptRow(id)).toMatchObject({ status: "done", error: null });
   });
 
+  it("parks the receipt of a user in the blocked_emails table", async () => {
+    const { user, id, google } = await setup({ status: "queued" });
+    await db().update(users).set({ email: "pipeline-table@example.com" }).where(eq(users.id, user.id));
+    await blockEmails("pipeline-table@example.com");
+    clearAccessTokenCache();
+    const { ai, calls } = fakeAi([reply()]);
+    expect(await processReceipt({ db: db(), env: bindings(), app: { fetch: google.fetch }, ai, now }, { receiptId: id, userId: user.id }, 1)).toEqual({ action: "ack" });
+    expect(await receiptRow(id)).toMatchObject({ status: "queued", error: "account_blocked" });
+    expect(google.calls).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
   it("does not touch another user's receipt named with a blocked user's id", async () => {
     const victim = await setup();
     const blocked = await setup();
     await db().update(users).set({ email: "pipeline-blocked@example.com" }).where(eq(users.id, blocked.user.id));
+    await blockEmails("pipeline-blocked@example.com");
     const { ai } = fakeAi([]);
-    await processReceipt({ db: db(), env: bindings(block), app: { fetch: victim.google.fetch }, ai, now }, { receiptId: victim.id, userId: blocked.user.id }, 1);
+    await processReceipt({ db: db(), env: bindings(), app: { fetch: victim.google.fetch }, ai, now }, { receiptId: victim.id, userId: blocked.user.id }, 1);
     expect(await receiptRow(victim.id)).toMatchObject({ status: "queued", retryAfter: null, attempts: 0 });
   });
 });

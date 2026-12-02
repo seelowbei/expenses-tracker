@@ -18,7 +18,7 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   const token = readSessionCookie(c);
   const session = token ? await validateSession(c.var.db, token) : null;
   if (!session) return c.json({ error: "unauthenticated" }, 401);
-  if (accessPolicy(c.env).isBlocked(session.user.email)) {
+  if (await accessPolicy(c.env, c.var.db).isBlocked(session.user.email)) {
     await deleteUserSessions(c.var.db, session.user.id);
     clearSessionCookie(c);
     return c.json({ error: "account_blocked" }, 401);
