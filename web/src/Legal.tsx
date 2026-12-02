@@ -31,3 +31,15 @@ export function SignInNotice() {
     </p>
   );
 }
+
+/** After a refusal (blocked, beta full): the privacy policy has the private contact. */
+export function ContactLink() {
+  const legal = useLegal();
+  const privacy = legal.data?.privacyUrl ?? "/privacy";
+  return (
+    <>
+      {" "}Questions? The contact address is in the{" "}
+      <a href={privacy} className="link" target="_blank" rel="noreferrer">Privacy policy</a>.
+    </>
+  );
+}

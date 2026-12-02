@@ -17,6 +17,10 @@ export const DELETE_SIGNED_OUT = "You were signed out before your account could 
 
 const SESSION_ENDED = "You were signed out. Please sign in again.";
 
+/** Refusals a person may want to ask about: the hosted privacy policy holds the private contact (beta plan, B5.7). */
+const CONTACT_NOTICES = new Set([MESSAGES.signup_full, MESSAGES.account_blocked]);
+export const needsContact = (notice: string): boolean => CONTACT_NOTICES.has(notice);
+
 const message = (code: string): string | undefined => (Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : undefined);
 
 export const isSignedOut = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 401;

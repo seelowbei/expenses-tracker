@@ -44,7 +44,7 @@ Status: B0–B4 built, except that B4.5 (you) is to do and B4.8 and B4.9 wait fo
 | D22 | Where is Sign out? | In the account menu, with Delete account |
 | D23 | The account is deleted after the last check before the first AI call? | That call and its repair call may still run. Nothing from them is stored |
 | D24 | How do the public pages name the operator? | As the owner of the GitHub repository `seelowbei/expenses-tracker` |
-| D25 | How can people make contact? | The public issue tracker for now. A private channel is added before B5.5 (B5.7) |
+| D25 | How can people make contact? | The public issue tracker, plus a dedicated private address on the hosted pages (B5.7, chosen Dec 2, 2026) |
 | D26 | State Google's Limited Use compliance? | Yes, on the privacy page. Using Google user data in a new way needs notice and consent first. The operator reads receipts or ledgers only with consent for specific data, for security, or if the law requires it |
 | D27 | Show the account and daily limits on the sign-in page and terms? | No: they say only that accounts and daily uploads are limited |
 | D28 | `/Privacy` and `/Terms` with capitals? | The SPA redirects them to the exact path |
@@ -141,8 +141,8 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.9 | Re-apply deletions after a D1 restore | B4.8 | Written; rehearse (you) |
 | B4.10 | Triage the review's smaller gaps | – | Done |
 | B4.11 | Correct conflicting and outdated text | B4.10 | Done |
-| B4.12 | Hosted privacy and terms; agreement recorded at sign-in | B4.1 | Done locally; staging check in B5.2 |
-| B5.7 (you choose) | Private contact on the public pages | B4.1 | To do |
+| B4.12 | Hosted privacy and terms; agreement recorded at sign-in | B4.1 | Done (merged); staging check in B5.2 |
+| B5.7 (you) | Private contact on the public pages | B4.1 | Chosen; add it to the hosted pages |
 | B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except B4.5 and the B4.8–B4.9 rehearsals, B5.7 | To do |
 | B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
 | B5.3 (you) | Confirm production config | B5.2 | To do |
@@ -216,7 +216,7 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
 
 ### B5 — Release (last, in this order)
 
-- [ ] **B5.7** *(you choose)* Choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. GitHub's private vulnerability reporting (`SECURITY.md`) is for security reports only: keep the two apart. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
+- [ ] **B5.7** *(you)* Chosen on Dec 2, 2026: a dedicated Gmail address (not written here: the repository is public). Add it to the hosted `/privacy` and `/terms` on staging and production. The "blocked" and "beta full" notices in the app link to the privacy policy for it; check them in B5.2. Original task: choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. GitHub's private vulnerability reporting (`SECURITY.md`) is for security reports only: keep the two apart. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
 - [ ] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B4. Merge any update to the deploy workflow's actions before B5.2 or after B5.6, not in between: CI does not run a real deploy with them.
 - [ ] **B5.2** Staging check. Note the commit checked. Plan two days: signing up again is blocked until midnight SGT. Each settings change needs a staging deploy. Use a throwaway tester for deletion, which also ends that tester's local Drive access.
   - Settings: cap (`maxUsers` at the current user count), daily limit, owner unlimited, blocking and unblocking.
