@@ -1,6 +1,6 @@
 # Public beta release plan (5 users)
 
-Status: B0–B4 done (B4.5 skipped, D39). B5.1–B5.5 done (`v0.3.0` in production, consent screen published); B5.8 and B5.6 to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
+Status: B0–B4 done (B4.5 skipped, D39). B5.1–B5.5 and B5.8 done (`v0.3.0` in production, consent screen published); B5.6 to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
 
 ## Rules
 
@@ -149,7 +149,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B5.3 (you) | Confirm production config | B5.2 | Done (Dec 2, 2026) |
 | B5.4 (you) | Publish `v0.3.0` and check it | B4.8, B4.9, B5.3 | Done (Dec 2, 2026) |
 | B5.5 (you) | Publish the production consent screen | B0.4, B5.4, B5.7 | Done (Dec 2, 2026) |
-| B5.8 (you) | Check with someone outside the test list, for a few days | B5.5 | To do |
+| B5.8 (you) | Check with someone outside the test list, for a few days | B5.5 | Done (Dec 2, 2026) |
 | B5.6 (you) | Watch daily for a week | B5.8 | To do |
 
 ### B0 — Foundations
@@ -242,7 +242,7 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
   - First confirm that the console lists `drive.file` as non-sensitive. If not, stop.
   - Brand verification is optional; without it Google shows the domain, not the name and logo. It needs a verified domain, a home page that is not only a login page, and a privacy policy on the same domain. It typically takes 2–3 business days, and the result lapses if not published within 7 days.
   - Existing users then sign out and in again: tokens issued in Testing may still expire after 7 days.
-- [ ] **B5.8** *(you)* For a few days before B5.6, with a Google account outside the test list: sign up, upload, export, delete. Fill the 5 places, or lower `maxUsers`, and check that the next person gets `signup_full` and that the app is gone from their Google connections.
+- [x] **B5.8** *(you)* Done on Dec 2, 2026, by the operator. For a few days before B5.6, with a Google account outside the test list: sign up, upload, export, delete. Fill the 5 places, or lower `maxUsers`, and check that the next person gets `signup_full` and that the app is gone from their Google connections.
   *Done when:* all of that works, and B5.6's checks have passed every day.
 - [ ] **B5.6** *(you)* Check daily for the first week after B5.8:
   - Neurons: under 8,000 a day for the whole account, by the Cloudflare dashboard. Also compare the average per extraction run with the estimated 14.
