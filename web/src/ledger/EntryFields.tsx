@@ -2,15 +2,18 @@ import type { ReactNode } from "react";
 import type { CategoryDto } from "../../../worker/src/contracts/categories";
 import { CurrencySelect } from "./CurrencySelect";
 import { SelectControl } from "./SelectControl";
+import { CloseIcon } from "./icons";
 import { lineItemsCheck, type EntryForm, type FormErrors } from "./form";
 
 export const editorControl = "field w-full min-w-0";
 export const editorButton = "btn";
+const signed = (amount: string) => amount.startsWith("-") ? amount : `+${amount}`;
 
 export function EntryFields({ form, setForm, errors, categories, categoryAction }: {
   form: EntryForm; setForm: (form: EntryForm) => void; errors: FormErrors; categories: CategoryDto[]; categoryAction: ReactNode;
 }) {
   const check = lineItemsCheck(form);
+  const setItem = (i: number, change: Partial<EntryForm["line_items"][number]>) => setForm({ ...form, line_items: form.line_items.map((v, n) => n === i ? { ...v, ...change } : v) });
   const a11y = (field: string) => ({ id: `edit-${field}`, "aria-invalid": !!errors[field], "aria-describedby": errors[field] ? `error-${field}` : undefined });
   const error = (field: string) => errors[field] && <span id={`error-${field}`} className="block text-sm text-red-700 dark:text-red-300">{errors[field]}</span>;
   const input = (field: Exclude<keyof EntryForm, "line_items">, label: string, type = "text", maxLength?: number) => (
@@ -42,24 +45,37 @@ export function EntryFields({ form, setForm, errors, categories, categoryAction 
     </label>
     <fieldset className="space-y-2">
       <legend className="mb-2 text-sm font-medium">Line items (optional, {form.currency})</legend>
-      {form.line_items.map((item, i) => <div key={i} className="space-y-2 rounded-md border border-slate-200 p-3 dark:border-slate-700">
-        <label className="block space-y-1 text-sm">Description {i + 1}
-          <input {...a11y(`line_items.${i}.description`)} className={editorControl} maxLength={200} value={item.description} onChange={(e) => setForm({ ...form, line_items: form.line_items.map((v, n) => n === i ? { ...v, description: e.target.value } : v) })} />{error(`line_items.${i}.description`)}
-        </label>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="min-w-0 flex-1 space-y-1 text-sm">Amount {i + 1}
-            <input {...a11y(`line_items.${i}.amount`)} className={editorControl} inputMode="decimal" value={item.amount} onChange={(e) => setForm({ ...form, line_items: form.line_items.map((v, n) => n === i ? { ...v, amount: e.target.value } : v) })} />{error(`line_items.${i}.amount`)}
+      {form.line_items.length > 0 && <div className="grid grid-cols-[minmax(0,1fr)_7rem_2.5rem] gap-2 text-xs text-slate-600 dark:text-slate-400" aria-hidden="true">
+        <span>Description</span><span className="text-right">Amount</span><span />
+      </div>}
+      {form.line_items.map((item, i) => <div key={i} className="space-y-1">
+        <div className="grid grid-cols-[minmax(0,1fr)_7rem_2.5rem] items-center gap-2">
+          <label className="min-w-0"><span className="sr-only">Description {i + 1}</span>
+            <input {...a11y(`line_items.${i}.description`)} className={editorControl} maxLength={200} value={item.description} onChange={(e) => setItem(i, { description: e.target.value })} />
           </label>
-          <button type="button" className={editorButton} aria-label={`Remove line item ${i + 1}`} onClick={() => setForm({ ...form, line_items: form.line_items.filter((_, n) => n !== i) })}>Remove</button>
+          <label className="min-w-0"><span className="sr-only">Amount {i + 1}</span>
+            <input {...a11y(`line_items.${i}.amount`)} className={`${editorControl} text-right tabular-nums`} inputMode="decimal" value={item.amount} onChange={(e) => setItem(i, { amount: e.target.value })} />
+          </label>
+          <button type="button" className="grid size-10 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100" aria-label={`Remove line item ${i + 1}`} onClick={() => setForm({ ...form, line_items: form.line_items.filter((_, n) => n !== i) })}><CloseIcon /></button>
         </div>
+        {error(`line_items.${i}.description`)}{error(`line_items.${i}.amount`)}
       </div>)}
-      {check && (check.matches
-        ? <p role="status" className="text-sm text-slate-600 dark:text-slate-400">{check.tax ? "Items + tax" : "Items"} = {check.expected}, matches total</p>
-        : <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-            {check.tax ? "Items + tax" : "Items"} = {check.expected}, total is {check.total} ({check.difference.startsWith("-") ? check.difference : `+${check.difference}`})
-          </p>)}
       {error("line_items")}
       <button type="button" className={editorButton} disabled={form.line_items.length >= 50} onClick={() => setForm({ ...form, line_items: [...form.line_items, { description: "", amount: "" }] })}>Add line item</button>
+      {check && <div className="border-t border-slate-200 pt-2 text-sm tabular-nums dark:border-slate-700">
+        <dl className="space-y-0.5">
+          <div className="grid grid-cols-[minmax(0,1fr)_7rem_2.5rem] gap-2 text-slate-600 dark:text-slate-400"><dt>Items</dt><dd className="text-right">{check.sum}</dd></div>
+          {check.tax && <div className="grid grid-cols-[minmax(0,1fr)_7rem_2.5rem] gap-2 text-slate-600 dark:text-slate-400"><dt>Tax</dt><dd className="text-right">+{check.tax}</dd></div>}
+          <div className="grid grid-cols-[minmax(0,1fr)_7rem_2.5rem] gap-2"><dt>Total</dt><dd className="text-right">{check.total}</dd></div>
+          <div role="status" className={`grid grid-cols-[minmax(0,1fr)_7rem_2.5rem] gap-2 ${check.matches ? "text-emerald-700 dark:text-emerald-300" : "font-medium text-amber-800 dark:text-amber-300"}`}>
+            <dt>{check.matches ? "Matches total" : "Off by"}</dt><dd className="text-right">{check.matches ? "" : signed(check.difference)}</dd>
+          </div>
+        </dl>
+        {!check.matches && <div className="mt-2 flex flex-wrap gap-2">
+          {form.line_items.length < 50 && <button type="button" className={editorButton} onClick={() => setForm({ ...form, line_items: [...form.line_items, { description: "Adjustment", amount: check.adjustment }] })}>Add {signed(check.adjustment)} adjustment</button>}
+          <button type="button" className={editorButton} onClick={() => setForm({ ...form, total: check.expected })}>Set total to {check.expected}</button>
+        </div>}
+      </div>}
       <p className="text-xs text-slate-600 dark:text-slate-400">Use negative amounts for discounts. Up to 50 items.</p>
     </fieldset>
     <label className="block space-y-1 text-sm">Notes (optional)
