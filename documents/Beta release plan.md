@@ -1,6 +1,6 @@
 # Public beta release plan (5 users)
 
-Status: B0–B4 built (B4.5 skipped, D39), except that B4.8 and B4.9 wait for a rehearsal on staging. B5 to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
+Status: B0–B4 built (B4.5 skipped, D39), except that B4.8 and B4.9 wait for a rehearsal on staging. B5.1 done; B5.2 onward to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
 
 ## Rules
 
@@ -144,7 +144,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.11 | Correct conflicting and outdated text | B4.10 | Done |
 | B4.12 | Hosted privacy and terms; agreement recorded at sign-in | B4.1 | Done (merged); staging check in B5.2 |
 | B5.7 (you) | Private contact on the public pages | B4.1 | Chosen; add it to the hosted pages |
-| B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except the B4.8–B4.9 rehearsals, B5.7 | To do |
+| B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except the B4.8–B4.9 rehearsals, B5.7 | Done (Dec 2, 2026): all green, no findings |
 | B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
 | B5.3 (you) | Confirm production config | B5.2 | To do |
 | B5.4 (you) | Publish `v0.3.0` and check it | B4.8, B4.9, B5.3 | To do |
@@ -218,7 +218,12 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
 ### B5 — Release (last, in this order)
 
 - [ ] **B5.7** *(you)* Chosen on Dec 2, 2026: a dedicated Gmail address (not written here: the repository is public). Add it to the hosted `/privacy` and `/terms` on staging and production. The "blocked" and "beta full" notices in the app link to the privacy policy for it; check them in B5.2. Original task: choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. GitHub's private vulnerability reporting (`SECURITY.md`) is for security reports only: keep the two apart. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
-- [ ] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B4. Merge any update to the deploy workflow's actions before B5.2 or after B5.6, not in between: CI does not run a real deploy with them.
+- [x] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B4. Merge any update to the deploy workflow's actions before B5.2 or after B5.6, not in between: CI does not run a real deploy with them.
+  Done on Dec 2, 2026, at `0cbd276`:
+  - Worker tests 770/770; worker, web and infrastructure typechecks pass; the web build and Worker bundle succeed.
+  - `pulumi preview`: `foundation` staging and production unchanged (D1 and queues untouched). `services` staging and production: one in-place update of the Worker script each, nothing replaced or deleted. Production also gains `/privacy` and `/terms` in `runWorkerFirst` and `invocationLogs: false`, as expected for `v0.3.0`. Its `bindings` are secret, so the preview cannot show whether the beta settings change; B5.4's checks (owner unlimited, 5 slots) cover that.
+  - Security review of B1–B4, no findings to fix: fail-closed config parsing (owner must be one address, ASCII-only lowercasing, limits default to 0); block checked at sign-in (Google and stored address), on every request, in the consumer and the cron; owner never refused but still blockable; `email_verified` required; cap, daily slots, retries, category cap and deletion are each conditions inside one write or batch; revoke only for refused new accounts and deleted ones, token in the POST body; every query scoped by the session's `user_id`; Origin checked on all state-changing routes, logout included; exact OAuth scopes; AES-GCM token format; `__Host-` cookies; Drive client has no delete/update verbs (guarded by `drive-no-delete.test.ts`); logs carry ids, codes and counts only; no address committed; migrations 0004–0006 additive; SPA notices come from a fixed message table, and legal links only accept an `https` base URL.
+  - Accepted: the per-request block check uses the address stored at the last sign-in, so blocking an address Google has since given an account takes effect at its next sign-in. Changing the Google address never lifts a block: sign-in checks the stored address too.
 - [ ] **B5.2** Staging check. Note the commit checked. Plan two days: signing up again is blocked until midnight SGT. Each settings change needs a staging deploy. Use a throwaway tester for deletion, which also ends that tester's local Drive access.
   - Settings: cap (`maxUsers` at the current user count), daily limit, owner unlimited, blocking and unblocking.
   - Days: slots reset at midnight SGT; deletion, refused the same day, then signing up again.
