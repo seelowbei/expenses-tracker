@@ -1,6 +1,6 @@
 # Public beta release plan (5 users)
 
-Status: B0–B4 done (B4.5 skipped, D39). B5.1–B5.3 done; `v0.3.0` released (B5.4: in-app checks left); B5.5 onward to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
+Status: B0–B4 done (B4.5 skipped, D39). B5.1–B5.4 done (`v0.3.0` in production); B5.5 onward to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
 
 ## Rules
 
@@ -147,7 +147,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except the B4.8–B4.9 rehearsals, B5.7 | Done (Dec 2, 2026): all green, no findings |
 | B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | Done (Dec 2, 2026) at `5d6b552` |
 | B5.3 (you) | Confirm production config | B5.2 | Done (Dec 2, 2026) |
-| B5.4 (you) | Publish `v0.3.0` and check it | B4.8, B4.9, B5.3 | Released Dec 2, 2026; in-app checks (you) |
+| B5.4 (you) | Publish `v0.3.0` and check it | B4.8, B4.9, B5.3 | Done (Dec 2, 2026) |
 | B5.5 (you) | Publish the production consent screen | B0.4, B5.4, B5.7 | To do |
 | B5.8 (you) | Check with someone outside the test list, for a few days | B5.5 | To do |
 | B5.6 (you) | Watch daily for a week | B5.8 | To do |
@@ -236,7 +236,7 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
   - Rehearse the [kill switch](../infrastructure/README.md#kill-switch-public-beta), including the by-hand way, and restore the settings.
   - Covered by automated tests only: the neuron guard, Error 1027, and re-uploading after `drive_file_missing` (the file would have to be deleted in the seconds before processing).
 - [x] **B5.3** *(you)* Done on Dec 2, 2026: `Pulumi.production.yaml` has `maxUsers: "5"`, `dailyUploadLimit: "5"`, `ownerEmail` as a secret, no `blockedEmails`, and `legalBaseUrl` `https://cellow.space/expenses`. The hosted privacy policy and terms read the same on production as on staging. The operator confirmed that `ownerEmail` is the address they sign in with. Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` (the final values, D31) are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
-- [ ] **B5.4** *(you)* Released on Dec 2, 2026: `v0.3.0` published at 07:37:58Z on `5d6b552`, the commit checked in B5.2. The Deploy run (release event) passed; it applied `0004`, `0005` and `0006` to `expense-production` at 07:39:29Z, so restore D1 to a time before then if needed. `/privacy` and `/terms` redirect to `https://cellow.space/expenses/`, `/api/legal` returns those URLs, `/api/health` is 200 and `/api/me` refuses without a session. Left for you, signed in: existing ledgers and receipts open, the owner has no daily limit, the second user has 5 slots, and the user count is below 5. Note the time (the point to restore D1 to), check that nothing but documents changed since the commit checked in B5.2 (otherwise repeat the checks it affects), then with B4.8 and B4.9 done, publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
+- [x] **B5.4** *(you)* Done on Dec 2, 2026: `v0.3.0` published at 07:37:58Z on `5d6b552`, the commit checked in B5.2. The Deploy run (release event) passed; it applied `0004`, `0005` and `0006` to `expense-production` at 07:39:29Z, so restore D1 to a time before then if needed. `/privacy` and `/terms` redirect to `https://cellow.space/expenses/`, `/api/legal` returns those URLs, `/api/health` is 200 and `/api/me` refuses without a session. Checked by the operator, signed in: existing ledgers and receipts open, the owner has no daily limit, the second user has 5 slots, and the user count is below 5. Note the time (the point to restore D1 to), check that nothing but documents changed since the commit checked in B5.2 (otherwise repeat the checks it affects), then with B4.8 and B4.9 done, publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
   *Done when:* migrations `0004`, `0005` and `0006` are applied, existing ledgers and receipts still open, the owner has no daily limit, the second user has 5 slots, and the user count is known and below 5.
 - [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 and B5.7 are done and the release is live. Never publish the staging one.
   - First confirm that the console lists `drive.file` as non-sensitive. If not, stop.
