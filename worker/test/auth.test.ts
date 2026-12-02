@@ -6,7 +6,7 @@ import { normalizeEmail } from "../src/config/beta";
 import { revokeToken } from "../src/auth/google";
 import { STATE_COOKIE } from "../src/auth/routes";
 import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/session";
-import { sessions, users } from "../src/db/schema";
+import { blockedEmails, sessions, users } from "../src/db/schema";
 import type { Bindings } from "../src/env";
 import { clearAccessTokenCache } from "../src/drive/access";
 import { ALL_SCOPES, cookieValue, d1WithHook, db, FOLDER_URL, fakeGoogle, idToken, json, makeApp, ORIGIN, requestWithEnv, REVOKE_URL, seedUser, setCookies, signIn, TOKEN_URL, tokenResponse } from "./helpers";
@@ -285,6 +285,19 @@ describe("blocked accounts", () => {
       expect(fake.calls).toEqual([]);
       expect((await request("/api/me", { headers: { Cookie: other.cookie } })).status).toBe(200);
     }
+  });
+
+  it("uses the blocked_emails table: refuses sign-in and ends a session on the next request", async () => {
+    const { cookie, token, id } = await seedUser({ email: "table-blocked@example.com" });
+    await db().insert(blockedEmails).values({ email: "table-blocked@example.com" });
+    const res = await requestWithEnv(makeApp().app, {})("/api/me", { headers: { Cookie: cookie } });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "account_blocked" });
+    expect(await validateSession(db(), token)).toBeNull();
+
+    const google = fakeGoogle({ [TOKEN_URL]: () => tokenResponse({ sub: `sub-${id}`, email: "Table-Blocked@example.com", refreshToken: "rt" }) });
+    const signedIn = await signIn(google, "/auth/google", {});
+    expect(signedIn.res.headers.get("Location")).toBe("/?error=account_blocked");
   });
 
   it("does not re-issue the cookie when the session was due for renewal", async () => {

@@ -363,7 +363,8 @@ describe("daily cron", () => {
       const t = await setup();
       const id = await addReceipt(t.user.id, { retryAfter: "2020-01-01T00:05:00.000Z", error: "ai_quota" });
       const queue = fakeQueue();
-      await runParkCron(getDb(d1WithHook(sql, t.remove)), queue.queue, accessPolicy({}));
+      const hooked = getDb(d1WithHook(sql, t.remove));
+      await runParkCron(hooked, queue.queue, accessPolicy({}, hooked));
       await t.expectGone();
       // At most a message that the consumer drops.
       for (const message of queue.sent) {

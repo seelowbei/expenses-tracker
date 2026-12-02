@@ -314,7 +314,7 @@ describe("deleted_accounts", () => {
     await db().insert(deletedAccounts).values([
       { subHash: "past", expiresAt: "2026-11-30T16:00:00.000Z" }, { subHash: "now", expiresAt: MIDNIGHT }, { subHash: "future", expiresAt: "2026-12-02T16:00:00.000Z" },
     ]);
-    await runDailyCron(db(), fakeQueue().queue, accessPolicy({}), new Date(MIDNIGHT));
+    await runDailyCron(db(), fakeQueue().queue, accessPolicy({}, db()), new Date(MIDNIGHT));
     expect((await blocks()).map((b) => b.subHash)).toEqual(["future"]);
     vi.setSystemTime(new Date("2026-12-03T00:05:00.000Z"));
     await worker.scheduled({} as ScheduledController, bindings({ RECEIPT_QUEUE: fakeQueue().queue }));
@@ -327,7 +327,7 @@ describe("deleted_accounts", () => {
     const { getDb } = await import("../src/db/client");
     const broken = getDb(d1WithHook(/^delete from "deleted_accounts"/i, async () => { throw new Error("D1 down"); }));
     const queue = fakeQueue();
-    expect((await runDailyCron(broken, queue.queue, accessPolicy({}), NOW)).resent).toBe(1);
+    expect((await runDailyCron(broken, queue.queue, accessPolicy({}, broken), NOW)).resent).toBe(1);
     expect(queue.sent).toHaveLength(1);
   });
 });

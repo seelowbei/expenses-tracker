@@ -138,7 +138,7 @@ describe("neuron guard", () => {
     await r.run();
     const queue = fakeQueue();
     const cronTime = new Date("2026-11-12T00:05:00.000Z");
-    await runParkCron(db(), queue.queue, accessPolicy({}), cronTime);
+    await runParkCron(db(), queue.queue, accessPolicy({}, db()), cronTime);
     expect(queue.sent).toContainEqual({ receiptId: r.id, userId: r.user.id });
     await r.run({ now: () => cronTime });
     expect(await r.row()).toMatchObject({ status: "done", error: null });

@@ -52,7 +52,8 @@ export async function runParkCron(db: Db, queue: Queue<ReceiptMessage>, policy: 
   //    A blocked user's receipts stay as they are: filtered in the query, so they neither get sent nor use up
   //    MAX_PER_RUN, and the first run after an unblock picks them up. One JSON parameter: D1 binds at most 100.
   const accounts = await db.select({ id: users.id, email: users.email }).from(users);
-  const blockedIds = JSON.stringify(accounts.filter((u) => policy.isBlocked(u.email)).map((u) => u.id));
+  const blocked = await policy.blockedAmong(accounts.map((u) => u.email));
+  const blockedIds = JSON.stringify(accounts.filter((u) => blocked.has(u.email)).map((u) => u.id));
   const due = await db
     .select({ id: receipts.id, userId: receipts.userId })
     .from(receipts)

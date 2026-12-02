@@ -1,14 +1,14 @@
 import { env } from "cloudflare:workers";
 import { eq, inArray } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { receipts, sessions } from "../src/db/schema";
+import { blockedEmails, receipts, sessions } from "../src/db/schema";
 import { accessPolicy } from "../src/auth/access-policy";
 import { getDb } from "../src/db/client";
 import { runDailyCron, runParkCron } from "../src/pipeline/cron";
 import { nextParkTime, retryDelaySeconds } from "../src/pipeline/timing";
 import { d1WithQueryLimit, db, fakeQueue, seedUser } from "./helpers";
 
-const OPEN = accessPolicy({});
+const OPEN = accessPolicy({}, db());
 const NOW = new Date("2026-11-12T00:05:00.000Z");
 
 async function receipt(userId: string, set: Partial<typeof receipts.$inferInsert>) {
@@ -105,7 +105,7 @@ describe("runParkCron", () => {
     const quota = await receipt(blocked.id, { retryAfter: "2026-11-12T00:00:00.000Z", error: "ai_quota" });
     const orphan = await receipt(blocked.id, { createdAt: "2026-11-01T00:00:00.000Z" });
     const free = await receipt(other.id, { retryAfter: "2026-11-12T00:05:00.000Z", error: "ai_quota" });
-    const policy = accessPolicy({ BLOCKED_EMAILS: "Cron-Blocked@example.com" });
+    const policy = accessPolicy({ BLOCKED_EMAILS: "Cron-Blocked@example.com" }, db());
     const before = await Promise.all([parked, quota, orphan].map(row));
 
     const sent: string[] = [];
@@ -122,6 +122,15 @@ describe("runParkCron", () => {
     await runParkCron(db(), q.queue, OPEN, new Date("2026-11-15T00:05:00.000Z"));
     expect(q.sent.map((m) => m.receiptId)).toEqual(expect.arrayContaining([parked, quota, orphan]));
     expect(await row(parked)).toMatchObject({ status: "queued", retryAfter: null, error: null });
+  });
+
+  it("leaves the receipts of a user in the blocked_emails table alone", async () => {
+    const blocked = await seedUser({ email: "cron-table@example.com" });
+    const parked = await receipt(blocked.id, { retryAfter: "2026-11-12T00:05:00.000Z", error: "account_blocked" });
+    await db().insert(blockedEmails).values({ email: "cron-table@example.com" });
+    const q = fakeQueue();
+    await runParkCron(db(), q.queue, OPEN, NOW);
+    expect(q.sent.map((m) => m.receiptId)).not.toContain(parked);
   });
 
   describe("with receipts from many users", () => {

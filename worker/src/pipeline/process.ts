@@ -136,8 +136,8 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
 
   // Blocked: parked before any Drive or AI call. The cron leaves a blocked user's receipts parked, and sends
   // this one again on its first run after the user is unblocked.
-  const policy = accessPolicy(deps.env);
-  if (policy.isBlocked(user.email)) {
+  const policy = accessPolicy(deps.env, db);
+  if (await policy.isBlocked(user.email)) {
     await finish({ status: "queued", error: "account_blocked", retryAfter: nextParkTime(now()) });
     return ACK;
   }

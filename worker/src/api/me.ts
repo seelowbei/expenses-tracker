@@ -16,7 +16,7 @@ meRoutes.get("/", async (c) => {
   const u = c.var.user;
   const now = new Date();
   const uploads: UploadsDto = {
-    limit: accessPolicy(c.env).dailyLimit(u.email),
+    limit: accessPolicy(c.env, c.var.db).dailyLimit(u.email),
     used: await countUsedSlots(c.var.db, u.id, now),
     resetsAt: nextSingaporeMidnight(now),
   };

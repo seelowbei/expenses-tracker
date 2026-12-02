@@ -73,6 +73,7 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Bindings): Promise<void> {
-    await runDailyCron(getDb(env.DB), env.RECEIPT_QUEUE, accessPolicy(env));
+    const db = getDb(env.DB);
+    await runDailyCron(db, env.RECEIPT_QUEUE, accessPolicy(env, db));
   },
 } satisfies ExportedHandler<Bindings, ReceiptMessage>;

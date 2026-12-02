@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AiClient } from "../src/agent/extract";
-import { aiUsage, categories, ledgerEntries, receipts, users } from "../src/db/schema";
+import { aiUsage, blockedEmails, categories, ledgerEntries, receipts, users } from "../src/db/schema";
 import { cacheAccessToken, clearAccessTokenCache } from "../src/drive/access";
 import type { ReceiptMessage } from "../src/pipeline/message";
 import { MAX_UPLOAD_BYTES } from "../src/lib/sniff";
@@ -475,6 +475,18 @@ describe("processReceipt: blocked account", () => {
     cacheAccessToken(user.id, "at-cached", 3600);
     expect(await run(ai)).toEqual({ action: "ack" });
     expect(await receiptRow(id)).toMatchObject({ status: "done", error: null });
+  });
+
+  it("parks the receipt of a user in the blocked_emails table", async () => {
+    const { user, id, google } = await setup({ status: "queued" });
+    await db().update(users).set({ email: "pipeline-table@example.com" }).where(eq(users.id, user.id));
+    await db().insert(blockedEmails).values({ email: "pipeline-table@example.com" });
+    clearAccessTokenCache();
+    const { ai, calls } = fakeAi([reply()]);
+    expect(await processReceipt({ db: db(), env: bindings(), app: { fetch: google.fetch }, ai, now }, { receiptId: id, userId: user.id }, 1)).toEqual({ action: "ack" });
+    expect(await receiptRow(id)).toMatchObject({ status: "queued", error: "account_blocked" });
+    expect(google.calls).toEqual([]);
+    expect(calls).toEqual([]);
   });
 
   it("does not touch another user's receipt named with a blocked user's id", async () => {

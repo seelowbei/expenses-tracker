@@ -20,7 +20,8 @@ SESSION_SECRET=
 # Public beta, both optional. Never commit a real address.
 # One address with no daily upload limit; a list or malformed value means nobody.  [ownerEmail]
 OWNER_EMAIL=
-# Comma-separated accounts to refuse, e.g. first@example.com,second@example.com  [blockedEmails]
+# Optional: comma-separated accounts to refuse, e.g. first@example.com,second@example.com  [blockedEmails]
+# Usually leave empty and add rows to the blocked_emails D1 table instead.
 BLOCKED_EMAILS=
 
 # Non-secret vars come from wrangler.jsonc "vars" (APP_ORIGIN, DEFAULT_CURRENCY, DEV_ROUTES,
