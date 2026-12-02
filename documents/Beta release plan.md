@@ -143,7 +143,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.10 | Triage the review's smaller gaps | – | Done |
 | B4.11 | Correct conflicting and outdated text | B4.10 | Done |
 | B4.12 | Hosted privacy and terms; agreement recorded at sign-in | B4.1 | Done (merged); staging check in B5.2 |
-| B5.7 (you) | Private contact on the public pages | B4.1 | Chosen; add it to the hosted pages |
+| B5.7 (you) | Private contact on the public pages | B4.1 | Done (Dec 2, 2026) |
 | B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except the B4.8–B4.9 rehearsals, B5.7 | Done (Dec 2, 2026): all green, no findings |
 | B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
 | B5.3 (you) | Confirm production config | B5.2 | To do |
@@ -217,7 +217,7 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
 
 ### B5 — Release (last, in this order)
 
-- [ ] **B5.7** *(you)* Chosen on Dec 2, 2026: a dedicated Gmail address (not written here: the repository is public). Add it to the hosted `/privacy` and `/terms` on staging and production. The "blocked" and "beta full" notices in the app link to the privacy policy for it; check them in B5.2. Original task: choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. GitHub's private vulnerability reporting (`SECURITY.md`) is for security reports only: keep the two apart. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
+- [x] **B5.7** *(you)* Done on Dec 2, 2026: the address is in the hosted privacy policy ("Data protection contact") and terms ("Contact"), on staging and production. Chosen on Dec 2, 2026: a dedicated Gmail address (not written here: the repository is public). Add it to the hosted `/privacy` and `/terms` on staging and production. The "blocked" and "beta full" notices in the app link to the privacy policy for it; check them in B5.2. Original task: choose a private contact (a dedicated address or form, not a personal one) and put it on `/privacy` and `/terms`. A blocked person cannot delete their own account and has no private way to ask. GitHub's private vulnerability reporting (`SECURITY.md`) is for security reports only: keep the two apart. First, so that B5.1 and B5.2 cover the final pages and `v0.3.0` includes it.
 - [x] **B5.1** Full tests, typecheck, builds, `pulumi preview` on both stacks, security review of B1–B4. Merge any update to the deploy workflow's actions before B5.2 or after B5.6, not in between: CI does not run a real deploy with them.
   Done on Dec 2, 2026, at `0cbd276`:
   - Worker tests 770/770; worker, web and infrastructure typechecks pass; the web build and Worker bundle succeed.
