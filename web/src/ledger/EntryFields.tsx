@@ -54,9 +54,11 @@ export function EntryFields({ form, setForm, errors, categories, categoryAction 
         </div>
       </div>)}
       {check && (check.matches
-        ? <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Items add up to {check.sum} {form.currency}, matching the total.</p>
+        ? <p role="status" className="text-sm text-slate-600 dark:text-slate-400">
+            {check.tax ? `Items ${check.sum} + tax ${check.tax} = ${check.expected} ${form.currency}` : `Items add up to ${check.sum} ${form.currency}`}, matching the total.
+          </p>
         : <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-            Items add up to {check.sum} {form.currency}, but the total is {check.total} {form.currency} (difference {check.difference.startsWith("-") ? check.difference : `+${check.difference}`}). Check the amounts against the receipt; you can still save.
+            {check.tax ? `Items ${check.sum} + tax ${check.tax} = ${check.expected} ${form.currency}` : `Items add up to ${check.sum} ${form.currency}`}, but the total is {check.total} {form.currency} (difference {check.difference.startsWith("-") ? check.difference : `+${check.difference}`}). Check the amounts against the receipt; you can still save.
           </p>)}
       {error("line_items")}
       <button type="button" className={editorButton} disabled={form.line_items.length >= 50} onClick={() => setForm({ ...form, line_items: [...form.line_items, { description: "", amount: "" }] })}>Add line item</button>

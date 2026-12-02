@@ -61,17 +61,21 @@ export function formPatch(form: EntryForm, entry: LedgerDetail, currencyConfirme
   return { patch: { ...fields, expected_updated_at: entry.updated_at, confirm_review: true, ...(currencyChanged ? { confirm_currency: true } : {}) } };
 }
 
-/** Live check for the editor: do the line items add up to the total (or total minus tax, for tax-exclusive receipts)?
- * Exact in minor units and advisory only: the spec does not rerun extraction heuristics on human saves. */
-export function lineItemsCheck(form: EntryForm): { sum: string; total: string; difference: string; matches: boolean } | null {
+/** Live check for the editor: do the line items add up to the total? With a tax amount, items + tax = total
+ * (tax added) or items = total (tax already included, e.g. SG GST) both match; a mismatch is reported against
+ * whichever of the two is closer. Exact in minor units and advisory only: the spec does not rerun extraction
+ * heuristics on human saves. */
+export function lineItemsCheck(form: EntryForm): { sum: string; tax: string | null; expected: string; total: string; difference: string; matches: boolean } | null {
   if (!form.line_items.length || !supportedCurrencies.includes(form.currency)) return null;
   try {
     const sum = form.line_items.reduce((acc, item) => acc + decimalToMinor(item.amount, form.currency), 0);
     const total = decimalToMinor(form.total, form.currency);
     const tax = form.tax.trim() ? decimalToMinor(form.tax, form.currency) : 0;
-    const matches = sum === total || (tax !== 0 && sum === total - tax);
+    const included = sum - total, added = sum + tax - total;
+    const addTax = tax !== 0 && (added === 0 || (included !== 0 && Math.abs(added) < Math.abs(included)));
     const fmt = (minor: number) => minorToDecimal(minor, form.currency);
-    return { sum: fmt(sum), total: fmt(total), difference: fmt(sum - total), matches };
+    const difference = addTax ? added : included;
+    return { sum: fmt(sum), tax: addTax ? fmt(tax) : null, expected: fmt(addTax ? sum + tax : sum), total: fmt(total), difference: fmt(difference), matches: difference === 0 };
   } catch {
     return null; // a field is not a valid amount yet; its own error covers it
   }
