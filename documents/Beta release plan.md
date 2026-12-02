@@ -1,6 +1,6 @@
 # Public beta release plan (5 users)
 
-Status: B0–B4 built, except that B4.5 (you) is to do and B4.8 and B4.9 wait for a rehearsal on staging. B5 to do. Planned Nov 30, 2026. D1–D38 decided. Task status is in the overview.
+Status: B0–B4 built (B4.5 skipped, D39), except that B4.8 and B4.9 wait for a rehearsal on staging. B5 to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
 
 ## Rules
 
@@ -49,15 +49,16 @@ Status: B0–B4 built, except that B4.5 (you) is to do and B4.8 and B4.9 wait fo
 | D27 | Show the account and daily limits on the sign-in page and terms? | No: they say only that accounts and daily uploads are limited |
 | D28 | `/Privacy` and `/Terms` with capitals? | The SPA redirects them to the exact path |
 | D29 | Clicking Sign in during Error 1027? | Accepted: Cloudflare's own page shows |
-| D30 | A 429 that names no Cloudflare code? | Shown as busy. A WAF rule (B4.5) could cause one |
+| D30 | A 429 that names no Cloudflare code? | Shown as busy. A WAF rule (B4.5, skipped by D39) could have caused one |
 | D31 | How many users in the production beta? | 5, existing accounts included (was 50). The cap comes from config, so a later increase needs no code change, but needs the capacity estimate and B5.6 checks redone first |
 | D32 | What can someone do after a receipt's 3 retries? | Upload the same file again from the next Singapore day: it counts as an upload, uses a slot and starts a new set of 3 retries. Or enter it by hand, with no slot and no AI call, which works at any time for a failed receipt with its file in Drive, scanned PDFs included. Drive is write-once, so the new upload is a second file there |
 | D33 | How many categories of their own can a user have? | 10. Anyone who already has more keeps them |
 | D34 | How does the operator delete an account for someone who cannot sign in? | By hand in D1, with a written procedure. No admin endpoint. Google access is not revoked: the person is told to remove it |
-| D35 | Is the rate-limiting rule (B4.5) required? | Yes, before B5.5 |
+| D35 | Is the rate-limiting rule (B4.5) required? | Yes, before B5.5. Replaced by D39 |
 | D36 | A block matches addresses only. Is that enough? | Yes: someone who deletes their account and changes address is not matched, but could as well use another Google account. The cap, the slots and `maxUsers=0` limit both |
 | D37 | Should a Google refresh error other than `invalid_grant` disconnect the user? | No: such errors also come from our own client settings, and would sign everyone out. The person can sign out and in again |
 | D38 | Where do the privacy policy and terms live, and how are they agreed to? | On the operator's site, per environment (`legalBaseUrl`), not in this repository, so copy changes need no deploy. No checkbox: signing in confirms age 18+ and agrees to both, including transfers outside Singapore. Each sign-in records the time in `users.legal_accepted_at`; no version is stored. No residence requirement |
+| D39 (Dec 2, 2026) | B4.5: rate limiting for the beta? | Skipped. A free-plan WAF rule cannot match a hostname, so it would also count and block the operator's other apps on `cellow.space` subdomains that use `/api/` and `/auth/`. The Workers rate-limiting binding is outside the allowed products, its Free-plan availability is not documented, and it would not save the daily request quota. Sessions on every API route, the daily allowance, the user cap, the neuron guard and Cloudflare's DDoS protection remain. Revisit if abuse shows in B5.6 |
 
 ## Design
 
@@ -134,7 +135,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.2 | Beta notice on the sign-in page | – | Done |
 | B4.3 | AI quota guard | – | Done |
 | B4.4 | "Service busy" banner | – | Done |
-| B4.5 (you) | Cloudflare rate-limiting rule | – | To do |
+| B4.5 | Cloudflare rate-limiting rule | – | Skipped (D39) |
 | B4.6 | A way out for receipts that stay failed | – | Done |
 | B4.7 | Cap on custom categories per user | – | Done |
 | B4.8 | Operator account-deletion procedure | – | Written; rehearse (you) |
@@ -143,11 +144,11 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.11 | Correct conflicting and outdated text | B4.10 | Done |
 | B4.12 | Hosted privacy and terms; agreement recorded at sign-in | B4.1 | Done (merged); staging check in B5.2 |
 | B5.7 (you) | Private contact on the public pages | B4.1 | Chosen; add it to the hosted pages |
-| B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except B4.5 and the B4.8–B4.9 rehearsals, B5.7 | To do |
+| B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except the B4.8–B4.9 rehearsals, B5.7 | To do |
 | B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
 | B5.3 (you) | Confirm production config | B5.2 | To do |
 | B5.4 (you) | Publish `v0.3.0` and check it | B4.8, B4.9, B5.3 | To do |
-| B5.5 (you) | Publish the production consent screen | B0.4, B4.5, B5.4, B5.7 | To do |
+| B5.5 (you) | Publish the production consent screen | B0.4, B5.4, B5.7 | To do |
 | B5.8 (you) | Check with someone outside the test list, for a few days | B5.5 | To do |
 | B5.6 (you) | Watch daily for a week | B5.8 | To do |
 
@@ -196,7 +197,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 - [x] **B4.2** Sign-in page: beta notice, limited places and daily uploads without numbers (D27), Singapore reset, AI results need checking.
 - [x] **B4.3** Neuron guard: park non-owner receipts near 9,500/day. Deleting an account removes its `ai_usage`, so this sum can read low; the existing quota error stays the backstop.
 - [x] **B4.4** "Service busy" banner for Error 1027.
-- [ ] **B4.5** *(you)* One free-plan WAF rate-limiting rule on `/api/*` and `/auth/*`. Free counts by IP over 10 s only, so set it loosely. The spec's "no rate limiting" was accepted for two users and says to revisit.
+- [x] **B4.5** Skipped on Dec 2, 2026 (D39): a free-plan WAF rule applies to every hostname on the zone, including the operator's other apps. Was: one free-plan WAF rate-limiting rule on `/api/*` and `/auth/*`.
 
 Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
 
@@ -232,7 +233,7 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
 - [ ] **B5.3** *(you)* Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` (the final values, D31) are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
 - [ ] **B5.4** *(you)* Note the time (the point to restore D1 to), check that nothing but documents changed since the commit checked in B5.2 (otherwise repeat the checks it affects), then with B4.8 and B4.9 done, publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
   *Done when:* migrations `0004` and `0005` are applied, existing ledgers and receipts still open, the owner has no daily limit, the second user has 5 slots, and the user count is known and below 5.
-- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4, B4.5 and B5.7 are done and the release is live. Never publish the staging one.
+- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 and B5.7 are done and the release is live. Never publish the staging one.
   - First confirm that the console lists `drive.file` as non-sensitive. If not, stop.
   - Brand verification is optional; without it Google shows the domain, not the name and logo. It needs a verified domain, a home page that is not only a login page, and a privacy policy on the same domain. It typically takes 2–3 business days, and the result lapses if not published within 7 days.
   - Existing users then sign out and in again: tokens issued in Testing may still expire after 7 days.
