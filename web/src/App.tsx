@@ -8,14 +8,14 @@ import { DeletedNotice } from "./account/DeletedNotice";
 import type { DeletionResult } from "./account/deletion";
 import { ApiError, getMe, listReceipts, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
 import { BusyBanner, useServiceBusy } from "./BusyBanner";
-import { LegalLinks, SignInNotice } from "./Legal";
+import { ContactLink, LegalLinks, SignInNotice } from "./Legal";
 import { prepareFile, PrepareError } from "./prepare";
 import { EnterByHand } from "./ledger/EnterByHand";
 import { ReviewInbox } from "./ledger/ReviewInbox";
 import { LedgerView } from "./ledger/LedgerView";
 import { clearDeletedAccount, clearSession, NOTICE_KEY } from "./query-client";
 import { isServiceBusy, NOT_SENT_BUSY, serviceBusy } from "./service-busy";
-import { DELETE_SIGNED_OUT, isSignedOut, sessionNotice as noticeFor, signInNotice, uploadNotice } from "./session-notice";
+import { DELETE_SIGNED_OUT, isSignedOut, needsContact, sessionNotice as noticeFor, signInNotice, uploadNotice } from "./session-notice";
 
 function takeUrlError(): string | null {
   const url = new URL(window.location.href);
@@ -95,6 +95,7 @@ export function App() {
       {notice && (
         <p role="alert" className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
           {notice}
+          {needsContact(notice) && <ContactLink />}
         </p>
       )}
 
