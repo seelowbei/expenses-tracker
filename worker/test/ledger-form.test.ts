@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decimalToMinor, minorToDecimal, entryForm, formPatch } from "../../web/src/ledger/form";
+import { decimalToMinor, minorToDecimal, entryForm, formPatch, lineItemsCheck } from "../../web/src/ledger/form";
 import type { LedgerDetail } from "../src/contracts/ledger";
 
 const entry: LedgerDetail = {
@@ -31,5 +31,23 @@ describe("exact human money inputs", () => {
     const form = { ...entryForm(entry), txn_date: "2026-02-30", total: "-1", tax: "1.001" };
     expect(formPatch(form, entry, false)).toMatchObject({ errors: { txn_date: expect.any(String), total: expect.any(String), tax: expect.any(String) } });
     expect(formPatch({ ...entryForm(entry), line_items: [{ description: "Discount", amount: "-1.00" }] }, entry, false)).toMatchObject({ patch: { line_items: [{ description: "Discount", amount_minor: -100 }] } });
+  });
+  it("checks line items against the total exactly, adding the tax when it is not already included", () => {
+    const form = { ...entryForm(entry), total: "12.34", tax: "" };
+    const items = (...amounts: string[]) => amounts.map((amount, i) => ({ description: `Item ${i}`, amount }));
+    expect(lineItemsCheck({ ...form, line_items: [] })).toBeNull();
+    expect(lineItemsCheck({ ...form, line_items: items("10.00", "3.34", "-1.00") })).toEqual({ sum: "12.34", tax: null, expected: "12.34", total: "12.34", difference: "0.00", adjustment: "0.00", matches: true });
+    // tax added on top
+    expect(lineItemsCheck({ ...form, tax: "1.34", line_items: items("11.00") })).toEqual({ sum: "11.00", tax: "1.34", expected: "12.34", total: "12.34", difference: "0.00", adjustment: "0.00", matches: true });
+    // tax already included (e.g. GST included)
+    expect(lineItemsCheck({ ...form, tax: "1.34", line_items: items("12.34") })).toMatchObject({ tax: null, matches: true });
+    // mismatch with tax: difference includes the tax
+    expect(lineItemsCheck({ ...form, tax: "1.34", line_items: items("10.00") })).toEqual({ sum: "10.00", tax: "1.34", expected: "11.34", total: "12.34", difference: "-1.00", adjustment: "1.00", matches: false });
+    // mismatch closer to tax-included reading
+    expect(lineItemsCheck({ ...form, tax: "1.34", line_items: items("12.00") })).toMatchObject({ tax: null, difference: "-0.34", matches: false });
+    expect(lineItemsCheck({ ...form, line_items: items("10.00", "2.00") })).toMatchObject({ difference: "-0.34", matches: false });
+    expect(lineItemsCheck({ ...form, line_items: items("12.35") })).toMatchObject({ difference: "0.01", adjustment: "-0.01", matches: false });
+    expect(lineItemsCheck({ ...form, line_items: items("abc") })).toBeNull();
+    expect(lineItemsCheck({ ...form, currency: "JPY", total: "1200", tax: "100", line_items: items("1000", "100") })).toMatchObject({ tax: "100", expected: "1200", matches: true });
   });
 });
