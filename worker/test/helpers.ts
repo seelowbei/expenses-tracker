@@ -5,7 +5,8 @@ import { encryptToken } from "../src/auth/crypto";
 import { createSession, SESSION_COOKIE } from "../src/auth/session";
 import { STATE_COOKIE } from "../src/auth/routes";
 import { getDb, nowIso } from "../src/db/client";
-import { users } from "../src/db/schema";
+import { normalizeEmail } from "../src/config/beta";
+import { blockedEmails, users } from "../src/db/schema";
 import type { Bindings } from "../src/env";
 import type { ReceiptMessage } from "../src/pipeline/message";
 import { createApp } from "../src/index";
@@ -92,6 +93,11 @@ export function makeApp(fake = fakeGoogle(), queue = fakeQueue()) {
 }
 
 export const db = () => getDb(env.DB);
+
+/** Adds addresses to the `blocked_emails` table, normalized as the operator must type them. */
+export async function blockEmails(...emails: string[]): Promise<void> {
+  await db().insert(blockedEmails).values(emails.map((email) => ({ email: normalizeEmail(email) }))).onConflictDoNothing();
+}
 
 /** The test env typed as the Worker's bindings. Tests bind no AI or queue: they pass fakes instead. */
 // Cast: the generated Env marks AI/RECEIPT_QUEUE optional; code under test never touches the real ones.

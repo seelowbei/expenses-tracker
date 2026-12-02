@@ -17,12 +17,9 @@ TOKEN_ENC_KEY=
 # 32 random bytes, base64: openssl rand -base64 32. Signs the OAuth state cookie.  [sessionSecret]
 SESSION_SECRET=
 
-# Public beta, both optional. Never commit a real address.
+# Public beta, optional. Never commit a real address. Blocked addresses go in the blocked_emails D1 table.
 # One address with no daily upload limit; a list or malformed value means nobody.  [ownerEmail]
 OWNER_EMAIL=
-# Optional: comma-separated accounts to refuse, e.g. first@example.com,second@example.com  [blockedEmails]
-# Usually leave empty and add rows to the blocked_emails D1 table instead.
-BLOCKED_EMAILS=
 
 # Non-secret vars come from wrangler.jsonc "vars" (APP_ORIGIN, DEFAULT_CURRENCY, DEV_ROUTES,
 # DRIVE_FOLDER_NAME, MAX_USERS [maxUsers], DAILY_UPLOAD_LIMIT [dailyUploadLimit]).

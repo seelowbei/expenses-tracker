@@ -53,24 +53,22 @@ For production, use the production OAuth client and `expenses.cellow.space`. `ap
 | Key | Kind | Missing, blank or malformed |
 | --- | --- | --- |
 | `ownerEmail` | secret, one address | Nobody is the owner |
-| `blockedEmails` | secret, comma-separated (blank items ignored) | Nobody blocked |
 | `maxUsers` | plain digits | `0`: no new accounts |
 | `dailyUploadLimit` | plain digits | `0`: no uploads except the owner's |
 
 ```bash
 pulumi config set --secret ownerEmail owner@example.com -s staging
-pulumi config set --secret blockedEmails first@example.com,second@example.com -s staging   # only if needed
 pulumi config set maxUsers 5 -s staging             # production: also 5
 pulumi config set dailyUploadLimit 5 -s staging
 ```
 
-The repository is public: always set the two email keys with `--secret`. To clear a key, use `pulumi config rm <key> -s <stack>`; a blank value also creates no binding.
+The repository is public: always set `ownerEmail` with `--secret`. Blocked addresses are not Pulumi config: they are rows in the `blocked_emails` D1 table (see [Kill switch](#kill-switch-public-beta)). To clear a key, use `pulumi config rm <key> -s <stack>`; a blank value also creates no binding.
 
 Attaching the domain creates its DNS record and certificate, and fails if the hostname already has a CNAME. Before changing a domain, add `<origin>/auth/google/callback` to that environment's OAuth client. Cookies are per host, so users sign in again after a change.
 
 ## Deploying services
 
-CI (`.github/workflows/deploy.yml`) does this after the CI checks pass: every merge to `main` deploys **staging**; publishing a GitHub release with a `v*` tag on `main` deploys **production** (prereleases are skipped). To roll production back, re-run the Deploy run of an earlier release. Once its consent screen is public, never one from `v0.2.1` or earlier: they have no user cap or blocking. A re-run also restores that release's committed settings, including `maxUsers` and `blockedEmails`. To run it by hand:
+CI (`.github/workflows/deploy.yml`) does this after the CI checks pass: every merge to `main` deploys **staging**; publishing a GitHub release with a `v*` tag on `main` deploys **production** (prereleases are skipped). To roll production back, re-run the Deploy run of an earlier release. Once its consent screen is public, never one from `v0.2.1` or earlier: they have no user cap or blocking. A re-run also restores that release's committed settings, including `maxUsers`; it does not touch `blocked_emails`. To run it by hand:
 
 ```bash
 pnpm --filter web build        # -> web/dist
@@ -87,11 +85,19 @@ The program stops with a clear error if `worker/dist/index.js` or `web/dist` is 
 | --- | --- |
 | New accounts | `maxUsers` to `0` |
 | Uploads and retries, except the owner's | `dailyUploadLimit` to `0` |
-| One person | their address added to `blockedEmails` (set the whole list again) |
+| One person | a row in the `blocked_emails` D1 table (below) |
 
 Receipts already queued still run, except a blocked person's.
 
-Settings are committed in `Pulumi.<env>.yaml`, so the normal way is a PR, a merge and, for production, a new release. Re-running an old release does not pick up the change. When that is too slow, run it by hand from a clean checkout of the **released tag**, so that nothing unreleased ships. Production's current release must be `v0.3.0` or later:
+**Blocking one person** needs no deploy: the next request reads the table. Run it in the D1 console, or (the operator only; agents must not run `--remote`):
+
+```bash
+pnpm --filter worker exec wrangler d1 execute expense-production --remote --command "INSERT INTO blocked_emails (email) VALUES ('person@example.com')"
+```
+
+Use lower case with no spaces: the table refuses anything else. Delete the row to unblock. Staging uses `expense-staging`.
+
+The other two settings are committed in `Pulumi.<env>.yaml`, so the normal way is a PR, a merge and, for production, a new release. Re-running an old release does not pick up the change. When that is too slow, run it by hand from a clean checkout of the **released tag**, so that nothing unreleased ships. Production's current release must be `v0.3.0` or later:
 
 ```bash
 git worktree add --detach ../expense-kill-switch <released tag>   # staging: the deployed commit on main
@@ -132,7 +138,7 @@ For someone who cannot sign in, such as a blocked person. Anyone who can sign in
         + (SELECT count(*) FROM ai_usage WHERE user_id = '<id>') + (SELECT count(*) FROM usage_events WHERE user_id = '<id>') AS remaining;
    ```
 
-5. **Tell the person** what differs from deleting it in the app: Google access is *not* revoked, so they should remove the app at <https://myaccount.google.com/permissions>. Their receipt files stay in their Drive, backups keep the data for up to 7 days, and a blocked address stays in `blockedEmails`.
+5. **Tell the person** what differs from deleting it in the app: Google access is *not* revoked, so they should remove the app at <https://myaccount.google.com/permissions>. Their receipt files stay in their Drive, backups keep the data for up to 7 days, and a blocked address stays in `blocked_emails`.
 
 The same-day block on signing up again (`deleted_accounts`) is not recorded, so someone who is not blocked could reset that day's slots. Keep the id for 7 days, in case D1 has to be restored.
 
@@ -146,12 +152,13 @@ Time Travel brings back accounts deleted after the restore point, although their
    SELECT id, email FROM users;
    ```
 
-2. **Close the app.** With the [kill switch](#kill-switch-public-beta) procedure, set `maxUsers` and `dailyUploadLimit` to `0` and `blockedEmails` to every address listed, the owner's included. That refuses sign-ins and every request, deletions too. Wait 15 minutes for work in progress, and avoid 00:00–00:30 UTC, when the cron runs.
+2. **Close the app.** With the [kill switch](#kill-switch-public-beta) procedure, set `maxUsers` and `dailyUploadLimit` to `0`. Then save the current block list outside D1 (`SELECT email FROM blocked_emails;`) and block every address listed, the owner's included: `INSERT OR IGNORE INTO blocked_emails (email) SELECT email FROM users;`. That refuses sign-ins and every request, deletions too. Wait 15 minutes for work in progress, and avoid 00:00–00:30 UTC, when the cron runs.
 3. **Save the ids that exist now**, with the query above, outside D1. If the database cannot be read, only the ids kept after deletions by hand are known: tell every user what happened.
 4. **Restore** to the chosen time, following [Cloudflare's Time Travel guide](https://developers.cloudflare.com/d1/reference/time-travel/). Note the bookmark it reports: it undoes the restore.
+   **Block everyone again at once**, before anything else: the restore rolled `blocked_emails` back too. Run the same `INSERT OR IGNORE … SELECT email FROM users;` (the restored users are who can sign in now). Until it runs, the app is open; have it ready to paste. If the table does not exist (a restore point before migration `0007`), every request fails meanwhile, which also keeps the app closed: re-apply migrations as below, then run it.
    **Re-apply migrations.** A restore point before a migration also rolls back the schema and its record in `d1_migrations`, so the running code would miss tables or columns. Re-run the latest Deploy run for that environment, or apply them by hand as in [Deploying services](#deploying-services) (`expense-production --env production` for production). They are additive, so this is safe when nothing is missing.
 5. **Delete what came back.** List the accounts again. Any id missing from step 3 was deleted after the restore point: delete it as above, from step 3 on. Accounts created after the restore point are gone, and their owners sign up again. Compare ids, not addresses: someone may have deleted an account and signed up again.
-6. **Open again** by putting `blockedEmails` back, but leave `maxUsers` and `dailyUploadLimit` at `0` until the next midnight in Singapore: the lost rows are what stopped same-day sign-ups and counted today's slots. The owner can upload meanwhile. Retries used since the restore point are forgotten. Then delete the lists.
+6. **Open again** by replacing `blocked_emails` with the list saved in step 2 (`DELETE FROM blocked_emails;`, then insert those addresses), but leave `maxUsers` and `dailyUploadLimit` at `0` until the next midnight in Singapore: the lost rows are what stopped same-day sign-ups and counted today's slots. The owner can upload meanwhile. Retries used since the restore point are forgotten. Then delete the lists.
 
 ## Rules
 

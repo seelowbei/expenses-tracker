@@ -2,14 +2,12 @@
 
 export type BetaBindings = {
   OWNER_EMAIL?: string;
-  BLOCKED_EMAILS?: string;
   MAX_USERS?: string;
   DAILY_UPLOAD_LIMIT?: string;
 };
 
 export type BetaConfig = {
   isOwner(email: string): boolean;
-  isBlocked(email: string): boolean;
   /** 0: no new accounts. */
   maxUsers: number;
   /** 0: no uploads except the owner's. */
@@ -35,10 +33,8 @@ function parseLimit(value: string | undefined): number {
 export function parseBetaConfig(env: BetaBindings): BetaConfig {
   const owner = normalizeEmail(env.OWNER_EMAIL ?? "");
   const hasOwner = SINGLE_ADDRESS.test(owner);
-  const blocked = new Set((env.BLOCKED_EMAILS ?? "").split(",").map(normalizeEmail).filter(Boolean));
   return {
     isOwner: (email) => hasOwner && normalizeEmail(email) === owner,
-    isBlocked: (email) => blocked.has(normalizeEmail(email)),
     maxUsers: parseLimit(env.MAX_USERS),
     dailyUploadLimit: parseLimit(env.DAILY_UPLOAD_LIMIT),
   };

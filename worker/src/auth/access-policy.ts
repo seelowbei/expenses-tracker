@@ -19,7 +19,7 @@ export interface AccessPolicy {
 /** D1 binds at most 100 parameters per query. */
 const CHUNK = 90;
 
-/** Blocked when listed in the `blocked_emails` table or in the optional `BLOCKED_EMAILS` binding. */
+/** The block list is the `blocked_emails` table, edited by hand (spec, "Public beta"). */
 export function accessPolicy(env: BetaBindings, db: Db): AccessPolicy {
   const config = parseBetaConfig(env);
   const blockedAmong = async (emails: readonly string[]) => {
@@ -29,7 +29,7 @@ export function accessPolicy(env: BetaBindings, db: Db): AccessPolicy {
       const rows = await db.select({ email: blockedEmails.email }).from(blockedEmails).where(inArray(blockedEmails.email, candidates.slice(i, i + CHUNK)));
       for (const row of rows) listed.add(row.email);
     }
-    return new Set(emails.filter((email) => config.isBlocked(email) || listed.has(normalizeEmail(email))));
+    return new Set(emails.filter((email) => listed.has(normalizeEmail(email))));
   };
   return {
     isBlocked: async (email) => (await blockedAmong([email])).size > 0,

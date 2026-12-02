@@ -3,16 +3,12 @@ import { parseBetaConfig } from "../src/config/beta";
 
 const OWNER = "owner@example.com";
 const isOwner = (setting: string | undefined, email: string) => parseBetaConfig({ OWNER_EMAIL: setting }).isOwner(email);
-const isBlocked = (setting: string | undefined, email: string) =>
-  parseBetaConfig({ BLOCKED_EMAILS: setting }).isBlocked(email);
 
 describe("unset settings", () => {
   it("restricts everything", () => {
     const config = parseBetaConfig({});
     expect(config.isOwner(OWNER)).toBe(false);
     expect(config.isOwner("")).toBe(false);
-    expect(config.isBlocked(OWNER)).toBe(false);
-    expect(config.isBlocked("")).toBe(false);
     expect(config.maxUsers).toBe(0);
     expect(config.dailyUploadLimit).toBe(0);
   });
@@ -52,28 +48,6 @@ describe("OWNER_EMAIL", () => {
     const kelvinSign = "K";
     expect(isOwner("k@example.com", `${kelvinSign}@example.com`)).toBe(false);
     expect(isOwner(`${kelvinSign}@example.com`, "k@example.com")).toBe(false);
-  });
-});
-
-describe("BLOCKED_EMAILS", () => {
-  const list = " ,First@Example.com ,, second@example.com,\n";
-
-  it.each(["first@example.com", " FIRST@EXAMPLE.COM ", "second@example.com"])("blocks %j", (email) =>
-    expect(isBlocked(list, email)).toBe(true),
-  );
-
-  it.each(["", "  ", ",", "first", "irst@example.com", "first@example", "first@sub.example.com", list])(
-    "does not block %j",
-    (email) => expect(isBlocked(list, email)).toBe(false),
-  );
-
-  it.each(["", "   ", ",", " , ,, "])("blank list %j blocks nobody", (setting) => {
-    expect(isBlocked(setting, "first@example.com")).toBe(false);
-    expect(isBlocked(setting, "")).toBe(false);
-  });
-
-  it("keeps the valid addresses when an item is malformed", () => {
-    expect(isBlocked("nonsense,second@example.com", "second@example.com")).toBe(true);
   });
 });
 

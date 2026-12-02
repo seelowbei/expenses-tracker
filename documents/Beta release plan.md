@@ -24,8 +24,8 @@ Status: B0–B4 done (B4.5 skipped, D39). B5.1–B5.5 and B5.8 done (`v0.3.0` in
 | D2 | Does deleting an account free one of the 5 places? | Yes: the cap counts current accounts |
 | D3 | Delete then re-register would reset the 5 uploads. How to stop it? | Block re-registration until the next Singapore midnight, using a keyed hash of the Google subject that is then purged. Disclose it in the privacy policy |
 | D4 | Cap manual retries? | 3 per receipt, and each uses a daily slot |
-| D5 | How is an abusive account or former tester removed? | `BLOCKED_EMAILS` secret, checked at sign-in, on every request and before background work. The address stays listed after the account is deleted (D36). Since D40 the `blocked_emails` table is the usual place |
-| D6 | Can the owner be blocked? | Yes: `BLOCKED_EMAILS` wins over `OWNER_EMAIL`, so a compromised owner account can be shut out |
+| D5 | How is an abusive account or former tester removed? | A block list (first the `BLOCKED_EMAILS` secret, since D40 the `blocked_emails` table), checked at sign-in, on every request and before background work. The address stays listed after the account is deleted (D36). |
+| D6 | Can the owner be blocked? | Yes: a block wins over `OWNER_EMAIL`, so a compromised owner account can be shut out |
 | D7 | Does changing the Google address lift a block? | No: sign-in checks both the stored and the new address |
 | D8 | Revoke Google's grant on `drive_scope_missing` or `no_refresh_token`? | No: the person is likely to try again, and nothing from the grant is stored |
 | D9 | Tell a new person the beta is full before Google's consent screen? | No: the check stays after Google, with no public notice or endpoint. The refused grant is revoked, best effort |
@@ -59,7 +59,7 @@ Status: B0–B4 done (B4.5 skipped, D39). B5.1–B5.5 and B5.8 done (`v0.3.0` in
 | D37 | Should a Google refresh error other than `invalid_grant` disconnect the user? | No: such errors also come from our own client settings, and would sign everyone out. The person can sign out and in again |
 | D38 | Where do the privacy policy and terms live, and how are they agreed to? | On the operator's site, per environment (`legalBaseUrl`), not in this repository, so copy changes need no deploy. No checkbox: signing in confirms age 18+ and agrees to both, including transfers outside Singapore. Each sign-in records the time in `users.legal_accepted_at`; no version is stored. No residence requirement |
 | D39 (Dec 2, 2026) | B4.5: rate limiting for the beta? | Skipped. A free-plan WAF rule cannot match a hostname, so it would also count and block the operator's other apps on `cellow.space` subdomains that use `/api/` and `/auth/`. The Workers rate-limiting binding is outside the allowed products, its Free-plan availability is not documented, and it would not save the daily request quota. Sessions on every API route, the daily allowance, the user cap, the neuron guard and Cloudflare's DDoS protection remain. Revisit if abuse shows in B5.6 |
-| D40 (Dec 2, 2026) | Editing the `blockedEmails` secret needs a `pulumi up` for every new block. Simpler? | A `blocked_emails` D1 table (migration `0007`), edited by hand with `wrangler d1 execute`; no UI or API. `BLOCKED_EMAILS` stays as an optional second source. Each check is one indexed D1 read; the cron reads the whole list in one query per 90 users |
+| D40 (Dec 2, 2026) | Editing the `blockedEmails` secret needs a `pulumi up` for every new block. Simpler? | A `blocked_emails` D1 table (migration `0007`), edited by hand with `wrangler d1 execute`; no UI or API. The `BLOCKED_EMAILS` binding and `blockedEmails` Pulumi key are removed (neither stack set it), so the table is the only source. The D1-restore runbook now blocks everyone in the table and re-blocks right after the restore. Each check is one indexed D1 read; the cron reads the whole list in one query per 90 users |
 
 ## Design
 
@@ -68,7 +68,6 @@ Status: B0–B4 done (B4.5 skipped, D39). B5.1–B5.5 and B5.8 done (`v0.3.0` in
 | Binding | Pulumi key | Kind | If unset |
 | --- | --- | --- | --- |
 | `OWNER_EMAIL` | `ownerEmail` | optional secret | Nobody is the owner |
-| `BLOCKED_EMAILS` | `blockedEmails` | optional secret | Nobody blocked |
 | `MAX_USERS` | `maxUsers` | plain text | `0`: no new accounts. Also the kill switch |
 | `DAILY_UPLOAD_LIMIT` | `dailyUploadLimit` | plain text | `0`: no uploads except the owner's |
 

@@ -356,7 +356,6 @@ In code once its task is marked Done in `documents/Beta release plan.md`, which 
 | Binding | Pulumi key | Kind | If unset |
 | --- | --- | --- | --- |
 | `OWNER_EMAIL` | `ownerEmail` | secret | Nobody is the owner |
-| `BLOCKED_EMAILS` | `blockedEmails` | secret, comma-separated; optional, the `blocked_emails` table is the usual place | Nobody blocked by config |
 | `MAX_USERS` | `maxUsers` | plain text (production: 5) | 0: no new accounts |
 | `DAILY_UPLOAD_LIMIT` | `dailyUploadLimit` | plain text (5) | 0: no uploads except the owner's |
 
@@ -364,7 +363,7 @@ Emails match case-insensitively against the Google-verified address stored at th
 
 **User cap.** The cap counts rows in `users`, so deleting an account frees its place. Existing users can always sign in. The owner counts but is never refused. New accounts are created by one conditional insert, so concurrent sign-ins cannot exceed the cap. A refusal is `signup_full`; it stores nothing and creates no Drive folder.
 
-**Blocking.** An address is blocked when it is in the `blocked_emails` table or in `BLOCKED_EMAILS`. The table is managed by hand, with no deploy and no UI (Dec 2, 2026):
+**Blocking.** An address is blocked when it is in the `blocked_emails` table, which replaced the `BLOCKED_EMAILS` binding on Dec 2, 2026. The table is managed by hand, with no deploy and no UI:
 
 ```bash
 pnpm --filter worker exec wrangler d1 execute expense-production --remote --command "INSERT INTO blocked_emails (email) VALUES ('someone@example.com')"
@@ -593,7 +592,7 @@ Wrangler is no longer the deployment source. It runs local dev, bundles the Work
 **Secrets**
 
 - Deployed (per stack, `pulumi config set --secret <key> -s <stack>` in `infrastructure/services`): `googleClientId`, `googleClientSecret`, `tokenEncKey` (32 random bytes, base64: `openssl rand -base64 32`) and `sessionSecret` (signs the OAuth state cookie). They become the Worker secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENC_KEY` and `SESSION_SECRET`.
-- Beta: optional secrets `ownerEmail` and `blockedEmails`, and plain `maxUsers` and `dailyUploadLimit` (see "Public beta").
+- Beta: optional secret `ownerEmail`, and plain `maxUsers` and `dailyUploadLimit` (see "Public beta").
 - Non-secret per stack: `appOrigin`, `customDomain` + `zoneName` (`appOrigin` must be `https://<customDomain>`).
 - Local: `worker/.dev.vars` (git-ignored) with the same names in upper case.
 

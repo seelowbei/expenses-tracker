@@ -31,11 +31,14 @@ describe("accessPolicy block list", () => {
     expect(await accessPolicy({}, db()).isBlocked("Kelvin@example.com")).toBe(false);
   });
 
-  it("blocks from the table and from BLOCKED_EMAILS together", async () => {
-    await block("table@example.com");
-    const policy = accessPolicy({ BLOCKED_EMAILS: "binding@example.com" }, db());
-    const emails = ["table@example.com", "binding@example.com", "free@example.com"];
-    expect(await policy.blockedAmong(emails)).toEqual(new Set(["table@example.com", "binding@example.com"]));
+  it("returns only the listed addresses", async () => {
+    await block("first@example.com", "second@example.com");
+    const emails = ["first@example.com", "Second@example.com", "free@example.com"];
+    expect(await accessPolicy({}, db()).blockedAmong(emails)).toEqual(new Set(["first@example.com", "Second@example.com"]));
+  });
+
+  it("blocks nobody when the table is empty", async () => {
+    expect(await accessPolicy({}, db()).isBlocked("anyone@example.com")).toBe(false);
   });
 
   it("returns the addresses as given and checks many in a few queries", async () => {

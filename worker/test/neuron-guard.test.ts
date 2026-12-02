@@ -9,7 +9,7 @@ import { cacheAccessToken, clearAccessTokenCache } from "../src/drive/access";
 import { runParkCron } from "../src/pipeline/cron";
 import { NEURON_GUARD, processReceipt } from "../src/pipeline/process";
 import { aiQuotaDay } from "../src/pipeline/timing";
-import { bindings, d1WithHook, db, deleteAccountAs, downloadUrl, fakeGoogle, fakeQueue, seedUser } from "./helpers";
+import { bindings, blockEmails, d1WithHook, db, deleteAccountAs, downloadUrl, fakeGoogle, fakeQueue, seedUser } from "./helpers";
 
 const NOW = new Date("2026-11-11T18:00:00.000Z"); // already Nov 12 in Singapore, still the Nov 11 quota day
 const OWNER = { OWNER_EMAIL: "guard-owner@example.com" };
@@ -105,7 +105,8 @@ describe("neuron guard", () => {
   it("parks a blocked user as blocked, whatever the quota", async () => {
     await used(NEURON_GUARD);
     const r = await setup("guard-blocked@example.com");
-    await r.run({ env: { BLOCKED_EMAILS: "guard-blocked@example.com" } });
+    await blockEmails("guard-blocked@example.com");
+    await r.run();
     expect(await r.row()).toMatchObject({ status: "queued", error: "account_blocked" });
   });
 
