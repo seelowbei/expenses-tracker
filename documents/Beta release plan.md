@@ -1,6 +1,6 @@
 # Public beta release plan (5 users)
 
-Status: B0–B4 done (B4.5 skipped, D39). B5.1 done; B5.2 onward to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
+Status: B0–B4 done (B4.5 skipped, D39). B5.1–B5.5 and B5.8 done (`v0.3.0` in production, consent screen published); B5.6 to do. Planned Nov 30, 2026. D1–D39 decided. Task status is in the overview.
 
 ## Rules
 
@@ -145,11 +145,11 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.12 | Hosted privacy and terms; agreement recorded at sign-in | B4.1 | Done (merged); staging check in B5.2 |
 | B5.7 (you) | Private contact on the public pages | B4.1 | Done (Dec 2, 2026) |
 | B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except the B4.8–B4.9 rehearsals, B5.7 | Done (Dec 2, 2026): all green, no findings |
-| B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
-| B5.3 (you) | Confirm production config | B5.2 | To do |
-| B5.4 (you) | Publish `v0.3.0` and check it | B4.8, B4.9, B5.3 | To do |
-| B5.5 (you) | Publish the production consent screen | B0.4, B5.4, B5.7 | To do |
-| B5.8 (you) | Check with someone outside the test list, for a few days | B5.5 | To do |
+| B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | Done (Dec 2, 2026) at `5d6b552` |
+| B5.3 (you) | Confirm production config | B5.2 | Done (Dec 2, 2026) |
+| B5.4 (you) | Publish `v0.3.0` and check it | B4.8, B4.9, B5.3 | Done (Dec 2, 2026) |
+| B5.5 (you) | Publish the production consent screen | B0.4, B5.4, B5.7 | Done (Dec 2, 2026) |
+| B5.8 (you) | Check with someone outside the test list, for a few days | B5.5 | Done (Dec 2, 2026) |
 | B5.6 (you) | Watch daily for a week | B5.8 | To do |
 
 ### B0 — Foundations
@@ -224,7 +224,7 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
   - `pulumi preview`: `foundation` staging and production unchanged (D1 and queues untouched). `services` staging and production: one in-place update of the Worker script each, nothing replaced or deleted. Production also gains `/privacy` and `/terms` in `runWorkerFirst` and `invocationLogs: false`, as expected for `v0.3.0`. Its `bindings` are secret, so the preview cannot show whether the beta settings change; B5.4's checks (owner unlimited, 5 slots) cover that.
   - Security review of B1–B4, no findings to fix: fail-closed config parsing (owner must be one address, ASCII-only lowercasing, limits default to 0); block checked at sign-in (Google and stored address), on every request, in the consumer and the cron; owner never refused but still blockable; `email_verified` required; cap, daily slots, retries, category cap and deletion are each conditions inside one write or batch; revoke only for refused new accounts and deleted ones, token in the POST body; every query scoped by the session's `user_id`; Origin checked on all state-changing routes, logout included; exact OAuth scopes; AES-GCM token format; `__Host-` cookies; Drive client has no delete/update verbs (guarded by `drive-no-delete.test.ts`); logs carry ids, codes and counts only; no address committed; migrations 0004–0006 additive; SPA notices come from a fixed message table, and legal links only accept an `https` base URL.
   - Accepted: the per-request block check uses the address stored at the last sign-in, so blocking an address Google has since given an account takes effect at its next sign-in. Changing the Google address never lifts a block: sign-in checks the stored address too.
-- [ ] **B5.2** Staging check. Note the commit checked. Plan two days: signing up again is blocked until midnight SGT. Each settings change needs a staging deploy. Use a throwaway tester for deletion, which also ends that tester's local Drive access.
+- [x] **B5.2** Done on Dec 2, 2026 by the operator, on staging at `5d6b552` (#43, the last staging deploy). Staging check. Note the commit checked. Plan two days: signing up again is blocked until midnight SGT. Each settings change needs a staging deploy. Use a throwaway tester for deletion, which also ends that tester's local Drive access.
   - Settings: cap (`maxUsers` at the current user count), daily limit, owner unlimited, blocking and unblocking.
   - Days: slots reset at midnight SGT; deletion, refused the same day, then signing up again.
   - Retry cap: upload a damaged PDF (a text file that starts with `%PDF-`, saved as `.pdf`), which should fail with `pdf_conversion_failed`. Then use Retry three times: four slots used, and a fourth Retry is refused. If it fails with `unsupported_scanned_pdf` instead, it cannot be retried: try another damaged file.
@@ -235,14 +235,14 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
   - Done ahead of B5.2: the rehearsals of [deleting an account by hand and restoring D1](../infrastructure/README.md#deleting-an-account-by-hand) (B4.8, B4.9).
   - Rehearse the [kill switch](../infrastructure/README.md#kill-switch-public-beta), including the by-hand way, and restore the settings.
   - Covered by automated tests only: the neuron guard, Error 1027, and re-uploading after `drive_file_missing` (the file would have to be deleted in the seconds before processing).
-- [ ] **B5.3** *(you)* Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` (the final values, D31) are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
-- [ ] **B5.4** *(you)* Note the time (the point to restore D1 to), check that nothing but documents changed since the commit checked in B5.2 (otherwise repeat the checks it affects), then with B4.8 and B4.9 done, publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
+- [x] **B5.3** *(you)* Done on Dec 2, 2026: `Pulumi.production.yaml` has `maxUsers: "5"`, `dailyUploadLimit: "5"`, `ownerEmail` as a secret, no `blockedEmails`, and `legalBaseUrl` `https://cellow.space/expenses`. The hosted privacy policy and terms read the same on production as on staging. The operator confirmed that `ownerEmail` is the address they sign in with. Confirm production config. `ownerEmail`, `dailyUploadLimit=5` and `maxUsers=5` (the final values, D31) are committed; check that `ownerEmail` is the address you sign in with. Until B5.5 only Google's test users can sign in; publishing the consent screen then opens any places left under 5.
+- [x] **B5.4** *(you)* Done on Dec 2, 2026: `v0.3.0` published at 07:37:58Z on `5d6b552`, the commit checked in B5.2. The Deploy run (release event) passed; it applied `0004`, `0005` and `0006` to `expense-production` at 07:39:29Z, so restore D1 to a time before then if needed. `/privacy` and `/terms` redirect to `https://cellow.space/expenses/`, `/api/legal` returns those URLs, `/api/health` is 200 and `/api/me` refuses without a session. Checked by the operator, signed in: existing ledgers and receipts open, the owner has no daily limit, the second user has 5 slots, and the user count is below 5. Note the time (the point to restore D1 to), check that nothing but documents changed since the commit checked in B5.2 (otherwise repeat the checks it affects), then with B4.8 and B4.9 done, publish a GitHub release (`v0.3.0`; production is on `v0.2.1`, and prereleases are not deployed).
   *Done when:* migrations `0004`, `0005` and `0006` are applied, existing ledgers and receipts still open, the owner has no daily limit, the second user has 5 slots, and the user count is known and below 5.
-- [ ] **B5.5** *(you)* Publish the **production** project's consent screen, only once B0.4 and B5.7 are done and the release is live. Never publish the staging one.
+- [x] **B5.5** *(you)* Done on Dec 2, 2026: the production consent screen is published. The first brand verification attempt failed because `cellow.space` was not verified in Google Search Console for the project's account; verifying the domain there (DNS TXT record) is the fix. Publish the **production** project's consent screen, only once B0.4 and B5.7 are done and the release is live. Never publish the staging one.
   - First confirm that the console lists `drive.file` as non-sensitive. If not, stop.
   - Brand verification is optional; without it Google shows the domain, not the name and logo. It needs a verified domain, a home page that is not only a login page, and a privacy policy on the same domain. It typically takes 2–3 business days, and the result lapses if not published within 7 days.
   - Existing users then sign out and in again: tokens issued in Testing may still expire after 7 days.
-- [ ] **B5.8** *(you)* For a few days before B5.6, with a Google account outside the test list: sign up, upload, export, delete. Fill the 5 places, or lower `maxUsers`, and check that the next person gets `signup_full` and that the app is gone from their Google connections.
+- [x] **B5.8** *(you)* Done on Dec 2, 2026, by the operator. For a few days before B5.6, with a Google account outside the test list: sign up, upload, export, delete. Fill the 5 places, or lower `maxUsers`, and check that the next person gets `signup_full` and that the app is gone from their Google connections.
   *Done when:* all of that works, and B5.6's checks have passed every day.
 - [ ] **B5.6** *(you)* Check daily for the first week after B5.8:
   - Neurons: under 8,000 a day for the whole account, by the Cloudflare dashboard. Also compare the average per extraction run with the estimated 14.
