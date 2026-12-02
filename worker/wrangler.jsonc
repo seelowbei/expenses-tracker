@@ -12,7 +12,7 @@
   "assets": {
     "directory": "../web/dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/auth/*"]
+    "run_worker_first": ["/api/*", "/auth/*", "/privacy", "/terms"]
   },
   "ai": { "binding": "AI" },
   "d1_databases": [
@@ -30,8 +30,9 @@
   "triggers": { "crons": ["5 0 * * *"] },
   // DRIVE_FOLDER_NAME names new Drive folders per environment (Pulumi sets staging/production).
   // MAX_USERS and DAILY_UPLOAD_LIMIT: public beta limits, local values (Pulumi: maxUsers, dailyUploadLimit).
+  // LEGAL_BASE_URL: where the hosted privacy policy and terms are (Pulumi: legalBaseUrl). Local uses staging's.
   // Local only. DEV_ROUTES enables /api/dev/* (M1 extraction spike); Pulumi never sets it.
-  "vars": { "APP_ORIGIN": "http://localhost:8787", "DEFAULT_CURRENCY": "SGD", "DEV_ROUTES": "true", "DRIVE_FOLDER_NAME": "Expense Receipts (local)", "MAX_USERS": "5", "DAILY_UPLOAD_LIMIT": "5" },
+  "vars": { "APP_ORIGIN": "http://localhost:8787", "DEFAULT_CURRENCY": "SGD", "DEV_ROUTES": "true", "DRIVE_FOLDER_NAME": "Expense Receipts (local)", "MAX_USERS": "5", "DAILY_UPLOAD_LIMIT": "5", "LEGAL_BASE_URL": "https://main-staging.cellow.space/expenses" },
   // No invocation logs: they hold request URLs, and the OAuth callback's URL holds a code. Also in infrastructure/services.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "env": {

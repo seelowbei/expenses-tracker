@@ -17,6 +17,8 @@ export interface NewUser {
   defaultCurrency: string;
   refreshTokenEnc: string;
   createdAt: string;
+  /** Signing in agrees to the privacy policy and terms (spec, "Privacy and terms"). */
+  legalAcceptedAt: string;
 }
 
 /**
@@ -33,10 +35,13 @@ export async function createUser(db: Db, user: NewUser, subHash: string, cap: nu
   // Raw SELECT: Drizzle needs a table to select from. Columns follow the schema order.
   return db
     .insert(users)
-    .select(sql`SELECT ${user.id}, ${user.googleSub}, ${user.email}, ${user.name}, ${user.defaultCurrency}, NULL, ${user.refreshTokenEnc}, 'connected', ${user.createdAt} WHERE (${allowed}) AND ${notRecentlyDeleted(db, subHash, new Date())}`)
+    .select(sql`SELECT ${user.id}, ${user.googleSub}, ${user.email}, ${user.name}, ${user.defaultCurrency}, NULL, ${user.refreshTokenEnc}, 'connected', ${user.createdAt}, ${user.legalAcceptedAt} WHERE (${allowed}) AND ${notRecentlyDeleted(db, subHash, new Date())}`)
     .onConflictDoUpdate({
       target: users.googleSub,
-      set: { email: user.email, name: user.name, refreshTokenEnc: user.refreshTokenEnc, driveStatus: "connected" },
+      set: {
+        email: user.email, name: user.name, refreshTokenEnc: user.refreshTokenEnc, driveStatus: "connected",
+        legalAcceptedAt: user.legalAcceptedAt,
+      },
     })
     .returning()
     .get();

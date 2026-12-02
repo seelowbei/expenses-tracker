@@ -7,6 +7,7 @@ import { receiptRoutes } from "./api/receipts";
 import type { AppDeps, AppEnv } from "./app-env";
 import { accessPolicy } from "./auth/access-policy";
 import { checkOrigin, requireUser } from "./auth/middleware";
+import { parseLegalConfig } from "./config/legal";
 import { authRoutes } from "./auth/routes";
 import { getDb } from "./db/client";
 import { devRoutes } from "./dev/routes";
@@ -30,6 +31,19 @@ export function createApp(deps: AppDeps = defaultDeps) {
   });
 
   app.get("/api/health", (c) => c.json({ ok: true }));
+  // Public: the links on every page, the sign-in page included.
+  app.get("/api/legal", (c) => {
+    const legal = parseLegalConfig(c.env);
+    c.header("Cache-Control", "public, max-age=300");
+    return legal ? c.json(legal) : c.json({ error: "legal_unavailable" }, 503);
+  });
+  // The documents moved to the operator's site; old links (Google's consent screen, bookmarks) still work.
+  for (const page of ["privacy", "terms"] as const) {
+    app.get(`/${page}`, (c) => {
+      const legal = parseLegalConfig(c.env);
+      return legal ? c.redirect(page === "privacy" ? legal.privacyUrl : legal.termsUrl, 302) : c.text("Not found", 404);
+    });
+  }
   app.route("/api/dev", devRoutes);
   app.route("/auth", authRoutes);
 
