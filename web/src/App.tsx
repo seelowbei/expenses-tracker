@@ -8,6 +8,7 @@ import { DeletedNotice } from "./account/DeletedNotice";
 import type { DeletionResult } from "./account/deletion";
 import { ApiError, getMe, listReceipts, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
 import { BusyBanner, useServiceBusy } from "./BusyBanner";
+import { LegalLinks, SignInNotice } from "./Legal";
 import { prepareFile, PrepareError } from "./prepare";
 import { EnterByHand } from "./ledger/EnterByHand";
 import { ReviewInbox } from "./ledger/ReviewInbox";
@@ -113,19 +114,9 @@ export function App() {
         <SignIn />
       )}
       </div>
-      <Footer newTab={!!me.data} />
+      {/* Signed out, the sign-in notice links both. */}
+      {me.data && <LegalLinks />}
     </div>
-  );
-}
-
-/** Static pages outside the SPA (web/privacy.html, web/terms.html). `newTab` keeps an upload or edit in progress. */
-function Footer({ newTab }: { newTab: boolean }) {
-  const target = newTab ? { target: "_blank", rel: "noreferrer" } : {};
-  return (
-    <footer className="mx-auto flex w-full max-w-6xl flex-wrap justify-center gap-x-5 px-4 pb-4 text-sm">
-      <a href="/privacy" className="link inline-flex min-h-11 items-center" {...target}>Privacy</a>
-      <a href="/terms" className="link inline-flex min-h-11 items-center" {...target}>Terms</a>
-    </footer>
   );
 }
 
@@ -135,7 +126,7 @@ function SignIn() {
     <main className="flex flex-1 flex-col items-center justify-center gap-5 py-4">
       <img src="/logo.svg" alt="" className="size-16" />
       <p className="max-w-md text-center">
-        Upload a photo or PDF of a receipt. It's saved to your Google Drive, sent to Cloudflare Workers AI to be read, and added to your expense ledger, where you can review, edit and export it.
+        Upload a photo or PDF of a receipt. AI reads it and adds it to your expense list, and the receipt is kept in your own Google Drive.
       </p>
       <section aria-labelledby="beta-heading" className="card w-full max-w-md text-sm">
         <h2 id="beta-heading" className="font-semibold">Public beta</h2>
@@ -148,9 +139,7 @@ function SignIn() {
       <a href="/auth/google" className="btn btn-primary px-5">
         Sign in with Google
       </a>
-      <p className="muted max-w-md text-center text-xs">
-        Please read the <a href="/terms" className="link">terms</a> and the <a href="/privacy" className="link">privacy page</a>, which says what is stored and what AI processes, before signing in.
-      </p>
+      <SignInNotice />
     </main>
   );
 }

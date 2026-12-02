@@ -12,6 +12,8 @@ export const users = sqliteTable("users", {
   refreshTokenEnc: text("refresh_token_enc"),
   driveStatus: text("drive_status", { enum: ["connected", "disconnected"] }).notNull().default("connected"),
   createdAt: text("created_at").notNull(),
+  /** Last sign-in, which agrees to the privacy policy and terms then in force. Null for accounts not signed in since. */
+  legalAcceptedAt: text("legal_accepted_at"),
 });
 
 export const sessions = sqliteTable(

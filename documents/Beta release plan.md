@@ -1,6 +1,6 @@
 # Public beta release plan (5 users)
 
-Status: B0–B4 built, except that B4.5 (you) is to do and B4.8 and B4.9 wait for a rehearsal on staging. B5 to do. Planned Nov 30, 2026. D1–D37 decided. Task status is in the overview.
+Status: B0–B4 built, except that B4.5 (you) is to do and B4.8 and B4.9 wait for a rehearsal on staging. B5 to do. Planned Nov 30, 2026. D1–D38 decided. Task status is in the overview.
 
 ## Rules
 
@@ -57,6 +57,7 @@ Status: B0–B4 built, except that B4.5 (you) is to do and B4.8 and B4.9 wait fo
 | D35 | Is the rate-limiting rule (B4.5) required? | Yes, before B5.5 |
 | D36 | A block matches addresses only. Is that enough? | Yes: someone who deletes their account and changes address is not matched, but could as well use another Google account. The cap, the slots and `maxUsers=0` limit both |
 | D37 | Should a Google refresh error other than `invalid_grant` disconnect the user? | No: such errors also come from our own client settings, and would sign everyone out. The person can sign out and in again |
+| D38 | Where do the privacy policy and terms live, and how are they agreed to? | On the operator's site, per environment (`legalBaseUrl`), not in this repository, so copy changes need no deploy. No checkbox: signing in confirms age 18+ and agrees to both, including transfers outside Singapore. Each sign-in records the time in `users.legal_accepted_at`; no version is stored. No residence requirement |
 
 ## Design
 
@@ -140,6 +141,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 | B4.9 | Re-apply deletions after a D1 restore | B4.8 | Written; rehearse (you) |
 | B4.10 | Triage the review's smaller gaps | – | Done |
 | B4.11 | Correct conflicting and outdated text | B4.10 | Done |
+| B4.12 | Hosted privacy and terms; agreement recorded at sign-in | B4.1 | Done locally; staging check in B5.2 |
 | B5.7 (you choose) | Private contact on the public pages | B4.1 | To do |
 | B5.1 | Full tests, security review of B1–B4, `pulumi preview` | B0–B4 except B4.5 and the B4.8–B4.9 rehearsals, B5.7 | To do |
 | B5.2 | Staging check of every rule; kill-switch rehearsal | B5.1 | To do |
@@ -190,7 +192,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 ### B4 — Public readiness (parallel with B2 and B3)
 
-- [x] **B4.1** Public `/privacy` and `/terms` pages, linked from sign-in. Cover: data stored, Workers AI and Google Drive processing, retention, deletion, D1 Time Travel (backups keep deleted data up to 7 days), the D3 hash, contact.
+- [x] **B4.1** Public `/privacy` and `/terms` pages, linked from sign-in (moved to the operator's site in B4.12). Cover: data stored, Workers AI and Google Drive processing, retention, deletion, D1 Time Travel (backups keep deleted data up to 7 days), the D3 hash, contact.
 - [x] **B4.2** Sign-in page: beta notice, limited places and daily uploads without numbers (D27), Singapore reset, AI results need checking.
 - [x] **B4.3** Neuron guard: park non-owner receipts near 9,500/day. Deleting an account removes its `ai_usage`, so this sum can read low; the existing quota error stays the backstop.
 - [x] **B4.4** "Service busy" banner for Error 1027.
@@ -209,6 +211,8 @@ Found by the code review of Dec 1, 2026, and decided the same day (D32–D37).
   - Deferred past the beta: the resumable upload. The limit is 5 MB.
   - Queue consumer CPU: Cloudflare's pages disagree, so 10 ms is assumed and measured in B5.2.
 - [x] **B4.11** Conflicting and outdated text corrected in `AGENTS.md`, the spec, the README, this plan and code comments.
+
+- [x] **B4.12** (D38) The in-repo pages are removed; `/privacy` and `/terms` redirect to the hosted documents, and the sign-in page says that signing in agrees to them. Migration `0006` adds `users.legal_accepted_at`, set on every sign-in. Before B5.4, the production pages at `https://cellow.space/expenses/` must match staging's.
 
 ### B5 — Release (last, in this order)
 

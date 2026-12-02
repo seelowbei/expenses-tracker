@@ -108,7 +108,9 @@ authRoutes.get("/google/callback", async (c) => {
 
   const refreshTokenEnc = result.refreshToken ? await encryptToken(c.env.TOKEN_ENC_KEY, result.refreshToken) : undefined;
   const name = result.claims.name ?? null;
-  const profile = { email, name, ...(refreshTokenEnc ? { refreshTokenEnc, driveStatus: "connected" as const } : {}) };
+  // Signing in agrees to the privacy policy and terms in force now (spec, "Privacy and terms").
+  const legalAcceptedAt = nowIso();
+  const profile = { email, name, legalAcceptedAt, ...(refreshTokenEnc ? { refreshTokenEnc, driveStatus: "connected" as const } : {}) };
   let user: User | undefined;
   if (existing) user = await db.update(users).set(profile).where(eq(users.id, existing.id)).returning().get();
   if (!user) {
@@ -116,7 +118,7 @@ authRoutes.get("/google/callback", async (c) => {
     if (!refreshTokenEnc) return (await deletedToday()) ? refuseNew("account_recently_deleted") : fail("auth_expired");
     user = await createUser(
       db,
-      { id: crypto.randomUUID(), googleSub: result.claims.sub, email, name, defaultCurrency: c.env.DEFAULT_CURRENCY || "SGD", refreshTokenEnc, createdAt: nowIso() },
+      { id: crypto.randomUUID(), googleSub: result.claims.sub, email, name, defaultCurrency: c.env.DEFAULT_CURRENCY || "SGD", refreshTokenEnc, createdAt: legalAcceptedAt, legalAcceptedAt },
       subHash,
       policy.signupCap(email),
     );

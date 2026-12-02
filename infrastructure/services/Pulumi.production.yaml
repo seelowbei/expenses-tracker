@@ -22,3 +22,5 @@ config:
   expense-services:maxUsers: "5"
   expense-services:ownerEmail:
     secure: AAABAFYd0BoOGVhRd5PkVHM0iT72Sty/jj56hqBdQEX4PJx5AaxzoOl4KnzVSUzpeJLB
+  # Where the hosted privacy policy and terms are; their copy changes without a deploy.
+  expense-services:legalBaseUrl: https://cellow.space/expenses

@@ -9,6 +9,8 @@ import type { CategoryDto } from "../../worker/src/contracts/categories";
 import type { LedgerDetail, LedgerFilters, LedgerPage } from "../../worker/src/contracts/ledger";
 import type { LedgerPatch } from "../../worker/src/contracts/ledger-write";
 import type { UploadsDto } from "../../worker/src/contracts/uploads";
+import type { LegalDto } from "../../worker/src/contracts/legal";
+export type { LegalDto } from "../../worker/src/contracts/legal";
 export type { LedgerSummary, LedgerTotal } from "../../worker/src/contracts/ledger";
 
 export interface Me {
@@ -43,6 +45,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** null when signed out. Any other 401 (e.g. account_blocked) is thrown, so its reason reaches the user. */
 export const getMe = () => nullIfSignedOut(call<Me>("/api/me"));
+
+/** Public: the hosted privacy policy and terms, and the version accepted with them. */
+export const getLegal = (signal?: AbortSignal) => call<LegalDto>("/api/legal", { signal });
 
 export const listReceipts = (signal?: AbortSignal) => call<ReceiptPage>("/api/receipts", { signal }).then((r) => r.receipts);
 

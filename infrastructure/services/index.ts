@@ -88,7 +88,7 @@ const worker = new cloudflare.WorkersScript("worker", {
     config: {
       headers: assetHeaders,
       notFoundHandling: "single-page-application",
-      runWorkerFirst: ["/api/*", "/auth/*"],
+      runWorkerFirst: ["/api/*", "/auth/*", "/privacy", "/terms"],
     },
   },
   bindings: [
@@ -112,6 +112,8 @@ const worker = new cloudflare.WorkersScript("worker", {
     ...optionalSecret("BLOCKED_EMAILS", "blockedEmails"),
     ...optionalText("MAX_USERS", "maxUsers"),
     ...optionalText("DAILY_UPLOAD_LIMIT", "dailyUploadLimit"),
+    // Where the hosted privacy policy and terms are (spec, "Privacy and terms"). Their copy changes without a deploy.
+    { type: "plain_text", name: "LEGAL_BASE_URL", text: config.require("legalBaseUrl") },
   ],
   // No invocation logs: they hold request URLs, and the OAuth callback's URL holds a code. Also in wrangler.jsonc.
   observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },

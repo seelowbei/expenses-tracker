@@ -29,3 +29,5 @@ config:
     secure: AAABAKJzzhYMxHDAHSYxXHcRQ242NtAcJoBgdtgmphdiLXBA080zcjG9zQ2NfEDaU1Tu
   expense-services:maxUsers: "5"
   expense-services:dailyUploadLimit: "5"
+  # Where the hosted privacy policy and terms are; their copy changes without a deploy.
+  expense-services:legalBaseUrl: https://main-staging.cellow.space/expenses

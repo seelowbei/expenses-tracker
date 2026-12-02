@@ -11,7 +11,5 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     chunkSizeWarningLimit: 3500,
-    // privacy.html and terms.html are static pages without scripts, served as /privacy and /terms.
-    rolldownOptions: { input: ["index.html", "privacy.html", "terms.html"] },
   },
 });
