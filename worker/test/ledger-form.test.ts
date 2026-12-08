@@ -6,7 +6,7 @@ const entry: LedgerDetail = {
   id: "entry", receipt_id: "receipt", category_id: "sys_other", category_name: "Other", merchant: "Shop",
   txn_date: "2026-11-17", txn_time: null, currency: "SGD", total_minor: 1234, tax_minor: null,
   receipt_status: "needs_review", drive_link: null, payment_method: null, line_items: null, notes: null,
-  source: "ai", confidence: 0.9, created_at: "2026-11-17T00:00:00.000Z", updated_at: "2026-11-17T00:00:00.000Z", reviewed_at: null, review_reasons: ["total_mismatch"],
+  source: "ai", recurring_id: null, confidence: 0.9, created_at: "2026-11-17T00:00:00.000Z", updated_at: "2026-11-17T00:00:00.000Z", reviewed_at: null, review_reasons: ["total_mismatch"],
 };
 describe("exact human money inputs", () => {
   it.each([["12.34", "SGD", 1234], ["1234", "JPY", 1234], ["1.234", "KWD", 1234], ["-1.05", "USD", -105], ["90071992547409.91", "SGD", Number.MAX_SAFE_INTEGER]])("converts %s %s exactly", (value, currency, expected) => {

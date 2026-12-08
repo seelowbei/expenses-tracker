@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { LedgerDetail } from "../../../worker/src/contracts/ledger";
 import type { CategoryDto } from "../../../worker/src/contracts/categories";
-import { ApiError, createCategory, deleteLedgerEntry, getLedgerEntry, getReceiptDetail, createReceiptReview, listCategories, patchLedgerEntry } from "../api";
+import { ApiError, createCategory, createLedgerEntry, deleteLedgerEntry, getLedgerEntry, getReceiptDetail, createReceiptReview, listCategories, patchLedgerEntry } from "../api";
 import { clearSession } from "../query-client";
 import { isServiceBusy } from "../service-busy";
 import { CategoryCreate } from "./CategoryCreate";
@@ -17,9 +17,11 @@ import { AlertIcon, ExternalIcon, MoreIcon, TrashIcon } from "./icons";
 const menuItem = "flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-left text-sm hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none disabled:opacity-50 sm:min-h-9 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800";
 
 type EditorProps = { focusTargetId?: string; account: string; onClose: () => void; onSaved: () => void; onRemoved: (confirmed: boolean) => void } & (
-  { entry: LedgerDetail; review?: never } | { entry?: never; review: ReviewDetail & { draft: ReviewDraft } }
+  { entry: LedgerDetail; review?: never; manual?: never } | { entry?: never; review: ReviewDetail & { draft: ReviewDraft }; manual?: never }
+  /** A new expense with no receipt, typed by hand: starts from this draft. */
+  | { entry?: never; review?: never; manual: ReviewDraft }
 );
-export function EntryEditor({ entry, review, account, onClose, onSaved, onRemoved, focusTargetId = "ledger-heading" }: EditorProps) {
+export function EntryEditor({ entry, review, manual, account, onClose, onSaved, onRemoved, focusTargetId = "ledger-heading" }: EditorProps) {
   const qc = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const detailsPane = useRef<HTMLDivElement>(null);
@@ -28,7 +30,7 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
   const removed = useRef(false);
   const request = useRef<AbortController | null>(null);
   const [base, setBase] = useState<LedgerDetail | null>(entry ?? null);
-  const [form, setForm] = useState(() => entryForm(entry ?? review?.draft ?? {}));
+  const [form, setForm] = useState(() => entryForm(entry ?? review?.draft ?? manual ?? {}));
   const [errors, setErrors] = useState<FormErrors>({});
   const [reviewBusy, setBusy] = useState(false);
   const [creatingCategory, setCreatingCategory] = useState(false);
@@ -46,11 +48,14 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
   const [mustReload, setMustReload] = useState(false);
   const [latest, setLatest] = useState<LedgerDetail | null>(null);
   const [canRetryCreate, setCanRetryCreate] = useState(false);
-  const initial = base ?? review?.draft ?? {};
+  const initial = base ?? review?.draft ?? manual ?? {};
   const receiptId = base?.receipt_id ?? review?.receipt.id ?? null;
   const driveLink = base?.drive_link ?? review?.receipt.driveLink ?? null;
   const reasons = base?.review_reasons ?? review?.receipt.reviewReasons;
   const pending = (base?.receipt_status ?? review?.receipt.status) === "needs_review";
+  // Entries typed by hand or posted by a recurring rule have no receipt to show.
+  const hasReceipt = receiptId !== null;
+  const creatingManual = !!manual && !base;
   const categoryKey = ["categories", account];
   const categories = useQuery({ queryKey: categoryKey, queryFn: ({ signal }) => listCategories(signal) });
   const dirty = JSON.stringify(form) !== JSON.stringify(entryForm(initial));
@@ -180,7 +185,9 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
         ? await patchLedgerEntry(base.id, result.patch, request.current.signal)
         : "body" in result && result.body && review
           ? await createReceiptReview(review.receipt.id, result.body, request.current.signal)
-          : null;
+          : "body" in result && result.body && creatingManual
+            ? await createLedgerEntry(result.body, request.current.signal)
+            : null;
       if (!saved) return;
       if (!active.current) return;
       if (await syncReviewedEntry(qc, account, saved) && active.current) onSaved();
@@ -194,7 +201,11 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
         : busyService ? "The service is busy, so nothing was saved. Your draft is retained. Please try again later."
         : uncertain ? "Couldn't confirm the save. Your draft is retained. Check the latest saved values before trying again."
         : "Couldn't save this entry. Check the fields and try again. Your draft is retained.");
-      if (uncertain) { setMustReload(true); await reload(); }
+      if (uncertain && creatingManual) {
+        // No receipt to look up: a retry could add the expense twice, so send the person to the ledger first.
+        void qc.invalidateQueries({ queryKey: ["ledger", account] });
+        setMessage("Couldn't confirm the save. Your draft is retained. Check your ledger before saving again, so the expense isn't added twice.");
+      } else if (uncertain) { setMustReload(true); await reload(); }
     } finally { if (active.current) setBusy(false); }
   };
   return <dialog ref={dialog} aria-labelledby="editor-title" onCancel={(e) => { e.preventDefault(); close(); }}
@@ -202,8 +213,8 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
     <form inert={confirmDelete} noValidate onSubmit={(e) => { e.preventDefault(); if (!busy && !mustReload && !confirmDelete) void save(); }} className="flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6 dark:border-slate-700">
         <div className="min-w-0">
-          <h2 id="editor-title" className="text-lg font-semibold">Review expense</h2>
-          <p className="truncate text-sm text-slate-500 dark:text-slate-400">{initial.merchant || "Receipt review"} · {initial.txn_date || "Date needed"}</p>
+          <h2 id="editor-title" className="text-lg font-semibold">{creatingManual ? "Add expense" : hasReceipt ? "Review expense" : "Edit expense"}</h2>
+          <p className="truncate text-sm text-slate-500 dark:text-slate-400">{creatingManual ? "No receipt needed" : `${initial.merchant || "Receipt review"} · ${initial.txn_date || "Date needed"}`}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {base && <div ref={menuWrap} className="relative" onBlur={(e) => { if (menuOpen && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false); }}>
@@ -226,18 +237,18 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
           <button type="button" className={editorButton} disabled={busy} onClick={close}>Close</button>
         </div>
       </header>
-      <nav aria-label="Review views" className="grid shrink-0 grid-cols-2 border-b border-slate-200 p-2 lg:hidden dark:border-slate-700">
+      {hasReceipt && <nav aria-label="Review views" className="grid shrink-0 grid-cols-2 border-b border-slate-200 p-2 lg:hidden dark:border-slate-700">
         {(["receipt", "details"] as const).map((view) => <button key={view} type="button" aria-pressed={pane === view}
           className={`min-h-11 rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-teal-700 ${pane === view ? "bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text-teal-200" : "text-slate-600 dark:text-slate-400"}`} onClick={() => setPane(view)}>{view === "receipt" ? "Receipt" : "Expense details"}</button>)}
-      </nav>
-      <div className="min-h-0 flex-1 lg:grid lg:grid-cols-2">
-        <div className={`${pane === "receipt" ? "block" : "hidden"} h-full min-h-0 min-w-0 border-slate-200 lg:block lg:border-r dark:border-slate-700`}>
+      </nav>}
+      <div className={`min-h-0 flex-1 ${hasReceipt ? "lg:grid lg:grid-cols-2" : ""}`}>
+        {hasReceipt && <div className={`${pane === "receipt" ? "block" : "hidden"} h-full min-h-0 min-w-0 border-slate-200 lg:block lg:border-r dark:border-slate-700`}>
           <ReceiptPreview receiptId={receiptId} driveLink={driveLink} />
-        </div>
-        <div ref={detailsPane} className={`${pane === "details" ? "block" : "hidden"} h-full min-h-0 min-w-0 space-y-5 overflow-y-auto p-4 sm:p-6 lg:block`}>
+        </div>}
+        <div ref={detailsPane} className={`${pane === "details" || !hasReceipt ? "block" : "hidden"} mx-auto h-full min-h-0 w-full min-w-0 space-y-5 overflow-y-auto p-4 sm:p-6 lg:block ${hasReceipt ? "" : "max-w-2xl"}`}>
           <div>
             <h3 className="font-semibold">Expense details</h3>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{base ? "Check these values against the receipt. You can confirm them without making changes." : review?.receipt.status === "failed" ? "This receipt couldn't be read. Enter its details to add this expense to your ledger." : "Some fields could not be read. Complete the required details to add this expense to your ledger."}</p>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{creatingManual ? "For spending without a receipt, such as cash or a bank deduction." : base && !hasReceipt ? (base.source === "recurring" ? "Posted by a recurring rule. Change this month's values if your bank statement differs." : "This expense has no receipt.") : base ? "Check these values against the receipt. You can confirm them without making changes." : review?.receipt.status === "failed" ? "This receipt couldn't be read. Enter its details to add this expense to your ledger." : "Some fields could not be read. Complete the required details to add this expense to your ledger."}</p>
           </div>
           {!!reasons?.length && <details open={pending} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
             <summary className="cursor-pointer py-1 font-medium">{pending ? "What to check" : "Original extraction warnings"}</summary>
@@ -278,10 +289,10 @@ export function EntryEditor({ entry, review, account, onClose, onSaved, onRemove
         </div>
       </div>
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:px-6 dark:border-slate-700 dark:bg-slate-900">
-          <p className="text-xs text-slate-500 dark:text-slate-400" role="status">{creatingCategory ? "Creating category…" : reviewBusy ? "Saving your review…" : dirty ? "You have unsaved changes" : "Ready to confirm these details"}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400" role="status">{creatingCategory ? "Creating category…" : reviewBusy ? "Saving…" : creatingManual ? "Enter the details, then save" : dirty ? "You have unsaved changes" : "Ready to confirm these details"}</p>
           <div className="ml-auto flex items-center gap-2">
             <button type="button" className={editorButton} disabled={busy} onClick={close}>Cancel</button>
-            <button className="btn btn-primary px-5" disabled={busy || mustReload || categories.isPending || categories.isError}>{reviewBusy ? "Saving…" : "Save review"}</button>
+            <button className="btn btn-primary px-5" disabled={busy || mustReload || categories.isPending || categories.isError}>{reviewBusy ? "Saving…" : creatingManual ? "Save expense" : hasReceipt ? "Save review" : "Save"}</button>
           </div>
       </footer>
     </form>

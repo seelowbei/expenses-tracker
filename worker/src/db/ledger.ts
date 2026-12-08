@@ -9,6 +9,7 @@ const summary = {
   merchant: ledger.merchant, txn_date: ledger.txnDate, txn_time: ledger.txnTime,
   currency: ledger.currency, total_minor: ledger.totalMinor,
   receipt_status: receipts.status, drive_link: receipts.driveLink,
+  source: ledger.source, recurring_id: ledger.recurringId,
 };
 const categoryJoin = (userId: string) => and(eq(categories.id, ledger.categoryId), or(eq(categories.userId, userId), isNull(categories.userId)));
 const receiptJoin = (userId: string) => and(eq(receipts.id, ledger.receiptId), eq(receipts.userId, userId));
@@ -84,7 +85,7 @@ export function readLedgerExport(db: Db, userId: string, q: LedgerFilters, limit
 export function readLedgerDetail(db: Db, userId: string, id: string) {
   return db.select({
     ...summary, tax_minor: ledger.taxMinor, payment_method: ledger.paymentMethod,
-    line_items_json: ledger.lineItems, notes: ledger.notes, source: ledger.source,
+    line_items_json: ledger.lineItems, notes: ledger.notes,
     confidence: ledger.confidence, created_at: ledger.createdAt, updated_at: ledger.updatedAt, reviewed_at: ledger.reviewedAt,
     review_reasons_json: receipts.reviewReasons,
   }).from(ledger).innerJoin(categories, categoryJoin(userId)).leftJoin(receipts, receiptJoin(userId))

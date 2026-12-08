@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessPolicy } from "../src/auth/access-policy";
 import { decryptToken, deletedAccountHash, encryptToken, signValue } from "../src/auth/crypto";
 import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/session";
-import { aiUsage, blockedEmails, categories, deletedAccounts, ledgerEntries, receipts, sessions, usageEvents, users } from "../src/db/schema";
+import { aiUsage, blockedEmails, categories, deletedAccounts, ledgerEntries, receipts, recurringExpenses, sessions, usageEvents, users } from "../src/db/schema";
 import { cacheAccessToken, clearAccessTokenCache, withDrive } from "../src/drive/access";
 import type { Bindings } from "../src/env";
 import worker from "../src/index";
@@ -50,6 +50,10 @@ async function fill(userId: string, mark: string) {
   await db().insert(receipts).values({ id: receiptId, userId, driveFileId: `file-${mark}`, mimeType: "image/png", sizeBytes: 1, sha256: `sha-${mark}`, status: "done", createdAt: stamp });
   // The entry uses the user's own category: that foreign key does not cascade.
   await db().insert(ledgerEntries).values({ id: crypto.randomUUID(), userId, receiptId, categoryId, merchant: `Shop ${mark}`, txnDate: "2026-12-01", currency: "SGD", totalMinor: 1, source: "ai", createdAt: stamp, updatedAt: stamp });
+  const ruleId = crypto.randomUUID();
+  await db().insert(recurringExpenses).values({ id: ruleId, userId, categoryId, merchant: `Insurer ${mark}`, currency: "SGD", totalMinor: 1,
+    frequency: "monthly", dayOfMonth: 1, startDate: "2026-12-01", nextDueDate: "2027-01-01", createdAt: stamp, updatedAt: stamp });
+  await db().insert(ledgerEntries).values({ id: crypto.randomUUID(), userId, categoryId, merchant: `Insurer ${mark}`, txnDate: "2026-12-01", currency: "SGD", totalMinor: 1, source: "recurring", recurringId: ruleId, createdAt: stamp, updatedAt: stamp });
   await db().insert(aiUsage).values({ id: crypto.randomUUID(), userId, receiptId, attempt: 1, kind: "extract", model: "m", latencyMs: 1, outcome: "ok", createdAt: stamp });
   await db().insert(usageEvents).values([
     { id: crypto.randomUUID(), userId, receiptId, kind: "upload", day: "2026-12-01", createdAt: stamp },
@@ -75,7 +79,7 @@ describe("DELETE /api/me: the deletion", () => {
     const othersBefore = await rowsPerTable(other.id);
     // Guards the test itself: a table added later must be filled above before its deletion can be proven.
     const before = await rowsPerTable(user.id);
-    expect(Object.keys(before)).toEqual(expect.arrayContaining(["ai_usage", "categories", "ledger_entries", "receipts", "sessions", "usage_events"]));
+    expect(Object.keys(before)).toEqual(expect.arrayContaining(["ai_usage", "categories", "ledger_entries", "receipts", "recurring_expenses", "sessions", "usage_events"]));
     for (const [table, rows] of Object.entries(before)) expect(rows.length, table).toBeGreaterThan(0);
 
     const g = google();

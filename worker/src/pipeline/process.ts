@@ -217,6 +217,7 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
         createdAt: sql`${stamp}`.as("created_at"),
         updatedAt: sql`${stamp}`.as("updated_at"),
         reviewedAt: sql`null`.as("reviewed_at"),
+        recurringId: sql`null`.as("recurring_id"),
       }).from(receipts).where(scope))
       .onConflictDoNothing({ target: ledgerEntries.receiptId }); // redelivery never makes a second entry
     await finish(

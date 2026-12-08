@@ -7,7 +7,8 @@ import { readLedger } from "../db/ledger";
 import { categoryVisible } from "./ledger-category";
 import { ledgerExportResponse } from "./ledger-export";
 import { ledgerInsightsResponse } from "./ledger-insights";
-import { LedgerDelete, LedgerPatch } from "../contracts/ledger-write";
+import { LedgerDelete, LedgerFields, LedgerPatch } from "../contracts/ledger-write";
+import { createManualEntry } from "../db/recurring";
 import { deleteLedgerEntry } from "../db/ledger-delete";
 import { saveLedgerEntry } from "../db/ledger-write";
 import { ledgerCursor, parseLedgerQuery } from "./ledger-query";
@@ -30,6 +31,17 @@ ledgerRoutes.get("/", async (c) => {
     nextCursor: rows.length > q.limit ? ledgerCursor(q, entries[entries.length - 1]!) : null,
   };
   return c.json(body);
+});
+
+/** An entry with no receipt, typed by hand (spec, "Manual and recurring entries"). No Drive or AI call, no daily slot. */
+ledgerRoutes.post("/", async (c) => {
+  const read = await readJsonBody(c.req.raw);
+  if (!read.ok) return c.json({ error: read.error }, read.status);
+  const parsed = LedgerFields.safeParse(read.body);
+  if (!parsed.success) return c.json({ error: "invalid_body", fields: [...new Set(parsed.error.issues.map((i) => i.path.join(".")))] }, 400);
+  const id = await createManualEntry(c.var.db, c.var.user.id, parsed.data);
+  if (!id) return c.json({ error: "not_found" }, 404);
+  return ledgerDetailResponse(c, id, 201);
 });
 
 // Registered before "/:id" so "export" and "insights" are never read as entry IDs.

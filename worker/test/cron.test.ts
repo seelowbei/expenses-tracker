@@ -155,8 +155,9 @@ describe("runParkCron", () => {
         const result = await runDailyCron(getDb(d1), q.queue, OPEN, NOW);
         expect(result.resent).toBe(expected);
         expect(new Set(q.sent.map((m) => m.receiptId)).size).toBe(expected);
-        // Two purges, sweep, users and due receipts, then one batch per chunk of 50.
-        expect(usage.queries).toBe(5 + expected / 50);
+        // Two purges; users and due rules for recurring entries (no rule due, so no batch);
+        // sweep, users and due receipts, then one batch per chunk of 50.
+        expect(usage.queries).toBe(7 + expected / 50);
       },
     );
 
@@ -166,7 +167,7 @@ describe("runParkCron", () => {
       const q = fakeQueue();
       q.state.failing = true;
       expect((await runDailyCron(getDb(d1), q.queue, OPEN, NOW)).resent).toBe(0);
-      expect(usage.queries).toBe(7);
+      expect(usage.queries).toBe(9);
       const rows = await db().select().from(receipts);
       expect(rows).toHaveLength(50);
       for (const r of rows) expect(r).toMatchObject({ status: "queued", retryAfter: "2026-11-13T00:05:00.000Z", error: "queue_unavailable" });

@@ -57,6 +57,20 @@
       "when": 1796198742330,
       "tag": "0007_blocked_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796728416815,
+      "tag": "0008_recurring_expenses",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796728424703,
+      "tag": "0009_seed_insurance_category",
+      "breakpoints": true
     }
   ]
 }

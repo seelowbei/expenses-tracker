@@ -13,6 +13,7 @@ export const DEFAULT_CATEGORIES = [
   { slug: "education", name: "Education" },
   { slug: "subscriptions", name: "Subscriptions" },
   { slug: "business", name: "Business" },
+  { slug: "insurance", name: "Insurance" },
   { slug: "other", name: "Other" },
 ] as const;
 

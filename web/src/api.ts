@@ -8,6 +8,8 @@ import type { AccountDelete, AccountDeleted } from "../../worker/src/contracts/a
 import type { CategoryDto } from "../../worker/src/contracts/categories";
 import type { LedgerDetail, LedgerFilters, LedgerInsights, LedgerPage } from "../../worker/src/contracts/ledger";
 import type { LedgerPatch } from "../../worker/src/contracts/ledger-write";
+import type { RecurringCreate, RecurringPatch, RecurringRule } from "../../worker/src/contracts/recurring";
+export type { RecurringRule } from "../../worker/src/contracts/recurring";
 import type { UploadsDto } from "../../worker/src/contracts/uploads";
 import type { LegalDto } from "../../worker/src/contracts/legal";
 export type { LegalDto } from "../../worker/src/contracts/legal";
@@ -129,3 +131,17 @@ export const listReviewReceipts = (cursor?: string, signal?: AbortSignal) => {
   if (cursor) query.set("cursor", cursor);
   return call<ReceiptPage>(`/api/receipts?${query}`, { signal });
 };
+
+const json = (method: string, body: unknown, signal?: AbortSignal): RequestInit =>
+  ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+
+/** An expense with no receipt, typed by hand. */
+export const createLedgerEntry = (body: ReviewCreate, signal?: AbortSignal) =>
+  call<{ entry: LedgerDetail }>("/api/ledger", json("POST", body, signal)).then((r) => r.entry);
+
+export const listRecurring = (signal?: AbortSignal) =>
+  call<{ rules: RecurringRule[] }>("/api/recurring", { signal }).then((r) => r.rules);
+export const createRecurring = (body: RecurringCreate, signal?: AbortSignal) =>
+  call<{ rule: RecurringRule; entries_posted: number }>("/api/recurring", json("POST", body, signal));
+export const patchRecurring = (id: string, patch: RecurringPatch, signal?: AbortSignal) =>
+  call<{ rule: RecurringRule }>(`/api/recurring/${encodeURIComponent(id)}`, json("PATCH", patch, signal)).then((r) => r.rule);
