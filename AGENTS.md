@@ -118,3 +118,4 @@ Run typecheck and the relevant tests before calling a change done.
 
 - **Nov 10, 2026 (M2, decided):** the resumable upload for files over 5 MB is deferred past the beta (until then `413 file_too_large`).
 - **Nov 10, 2026 (decided), M4 part:** after "invalid LLM JSON twice" the receipt is `needs_review` with `error='invalid_output'` and the parsed fields in `raw_extraction` (done in M3). The pre-filled review form and creating the entry on save (`source='ai_edited'`) are M4 work.
+- **Dec 8, 2026 (planned, not built):** manual entries without a receipt (`POST /api/ledger`, `source='manual'`) and monthly recurring rules (`recurring_expenses`, posted by the daily cron with `source='recurring'`, unconfirmed until reviewed), plus an Insurance default category. Spec, "Manual and recurring entries". Build only when asked.
