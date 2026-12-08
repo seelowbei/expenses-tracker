@@ -185,7 +185,7 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
             <input {...a11y("end_date")} type="date" className={editorControl} value={form.end_date} onChange={(e) => set({ end_date: e.target.value })} />{err("end_date")}
           </label>
         </div>
-        <p className="muted text-xs">{rule?.next_due_date ? `Next payment ${rule.next_due_date}. ` : ""}If a month has no such day (like the 31st in April), the payment is added on its last day. To stop the payments, set a last payment date; payments already added stay in your ledger.</p>
+        <p className="muted text-xs">{rule?.next_due_date ? `Next payment ${rule.next_due_date}. ` : ""}If a month has no such day (like the 31st in April), the payment is added on its last day. To stop the payments, set a last payment date. Payments already added stay in your ledger.</p>
         <label className="block space-y-1 text-sm">Payment method (optional)
           <SelectControl className={editorControl} value={form.payment_method} onChange={(e) => set({ payment_method: e.target.value })}>
             <option value="">Not recorded</option>{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m.replaceAll("_", " ")}</option>)}
