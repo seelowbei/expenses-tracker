@@ -6,7 +6,7 @@ import { nullIfSignedOut } from "./session-notice";
 export { ApiError } from "./api-error";
 import type { AccountDelete, AccountDeleted } from "../../worker/src/contracts/account";
 import type { CategoryDto } from "../../worker/src/contracts/categories";
-import type { LedgerDetail, LedgerFilters, LedgerPage } from "../../worker/src/contracts/ledger";
+import type { LedgerDetail, LedgerFilters, LedgerInsights, LedgerPage } from "../../worker/src/contracts/ledger";
 import type { LedgerPatch } from "../../worker/src/contracts/ledger-write";
 import type { UploadsDto } from "../../worker/src/contracts/uploads";
 import type { LegalDto } from "../../worker/src/contracts/legal";
@@ -64,6 +64,13 @@ export function listLedger(filters: LedgerFilters, cursor?: string, signal?: Abo
   if (filters.category) query.set("category", filters.category);
   if (cursor) query.set("cursor", cursor);
   return call<LedgerPage>(`/api/ledger?${query}`, { signal });
+}
+
+/** Daily and payment-method totals for the whole filtered range (not paginated). */
+export function getLedgerInsights(filters: LedgerFilters, signal?: AbortSignal) {
+  const query = new URLSearchParams({ from: filters.from, to: filters.to });
+  if (filters.category) query.set("category", filters.category);
+  return call<LedgerInsights>(`/api/ledger/insights?${query}`, { signal });
 }
 
 /** Fetches the CSV for the whole filtered range (not just the loaded page) and returns it with its server-chosen file name. */
