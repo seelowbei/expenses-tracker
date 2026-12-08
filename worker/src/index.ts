@@ -4,6 +4,7 @@ import { meRoutes } from "./api/me";
 import { categoryRoutes } from "./api/categories";
 import { ledgerRoutes } from "./api/ledger";
 import { receiptRoutes } from "./api/receipts";
+import { recurringRoutes } from "./api/recurring";
 import type { AppDeps, AppEnv } from "./app-env";
 import { accessPolicy } from "./auth/access-policy";
 import { checkOrigin, requireUser } from "./auth/middleware";
@@ -53,6 +54,7 @@ export function createApp(deps: AppDeps = defaultDeps) {
   app.route("/api/categories", categoryRoutes);
   app.route("/api/ledger", ledgerRoutes);
   app.route("/api/receipts", receiptRoutes);
+  app.route("/api/recurring", recurringRoutes);
   app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
 
   app.onError((err, c) => {

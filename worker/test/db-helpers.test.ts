@@ -17,7 +17,7 @@ describe("categories", () => {
     expect(slugs).toContain("food-dining");
     expect(slugs).toContain("pets");
     expect(slugs).not.toContain("golf");
-    expect(slugs).toHaveLength(14);
+    expect(slugs).toHaveLength(15);
   });
 
   it("prefers the user's own category over a system one with the same slug", () => {

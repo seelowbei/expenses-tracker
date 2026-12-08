@@ -15,6 +15,9 @@ export interface LedgerSummary {
   total_minor: number;
   receipt_status: string | null;
   drive_link: string | null;
+  source: "ai" | "manual" | "ai_edited" | "recurring";
+  /** The recurring rule that posted the entry, if any. */
+  recurring_id: string | null;
 }
 export interface LedgerTotal {
   category_id: string;
@@ -35,7 +38,6 @@ export interface LedgerDetail extends LedgerSummary {
   payment_method: string | null;
   line_items: { description: string; amount_minor: number }[] | null;
   notes: string | null;
-  source: "ai" | "manual" | "ai_edited";
   confidence: number | null;
   created_at: string;
   updated_at: string;

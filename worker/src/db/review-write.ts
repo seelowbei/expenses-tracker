@@ -32,6 +32,7 @@ export async function createReviewedEntry(db: Db, userId: string, receiptId: str
       paymentMethod: sql`${values.payment_method}`.as("payment_method"), lineItems: sql`${values.line_items === null ? null : JSON.stringify(values.line_items)}`.as("line_items"),
       confidence: sql`null`.as("confidence"), source: sql`CASE WHEN ${receipts.status} = 'failed' THEN 'manual' ELSE 'ai_edited' END`.as("source"), notes: sql`${values.notes}`.as("notes"),
       createdAt: sql`${stamp}`.as("created_at"), updatedAt: sql`${stamp}`.as("updated_at"), reviewedAt: sql`${stamp}`.as("reviewed_at"),
+      recurringId: sql`null`.as("recurring_id"),
     }).from(receipts).where(and(scope, exists(category))))
       .onConflictDoNothing({ target: ledger.receiptId }).returning({ id: ledger.id }),
     // changes() is this batch's preceding insert: a losing request cannot complete review.

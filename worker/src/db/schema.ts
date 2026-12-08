@@ -1,7 +1,7 @@
 // Drizzle schema for D1. Mirrors "Data model (D1)" in the technical spec; keep them in sync.
 // Migrations are generated from this file (`pnpm db:generate`) and must stay additive.
 import { sql } from "drizzle-orm";
-import { check, index, integer, real, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
+import { check, index, integer, real, sqliteTable, text, unique, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
@@ -88,15 +88,51 @@ export const ledgerEntries = sqliteTable(
     paymentMethod: text("payment_method"),
     lineItems: text("line_items"),
     confidence: real("confidence"),
-    source: text("source", { enum: ["ai", "manual", "ai_edited"] }).notNull(),
+    source: text("source", { enum: ["ai", "manual", "ai_edited", "recurring"] }).notNull(),
     notes: text("notes"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
     reviewedAt: text("reviewed_at"),
+    /** The recurring rule that posted this entry (spec, "Manual and recurring entries"). */
+    recurringId: text("recurring_id").references((): AnySQLiteColumn => recurringExpenses.id, { onDelete: "set null" }),
   },
   (t) => [
     index("idx_ledger_user_cat_date").on(t.userId, t.categoryId, t.txnDate),
     index("idx_ledger_user_date").on(t.userId, t.txnDate, t.txnTime),
+    // A rule posts at most one entry per date, so a repeated or catching-up cron cannot double-post.
+    uniqueIndex("idx_ledger_recurring_date").on(t.recurringId, t.txnDate).where(sql`recurring_id IS NOT NULL`),
+  ],
+);
+
+/** A repeating expense with no invoice, e.g. an insurance premium by direct debit (spec, "Manual and recurring entries"). */
+export const recurringExpenses = sqliteTable(
+  "recurring_expenses",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    categoryId: text("category_id")
+      .notNull()
+      .references(() => categories.id),
+    merchant: text("merchant").notNull(),
+    currency: text("currency").notNull(),
+    totalMinor: integer("total_minor").notNull(),
+    paymentMethod: text("payment_method"),
+    notes: text("notes"),
+    frequency: text("frequency", { enum: ["monthly", "quarterly", "yearly"] }).notNull(),
+    dayOfMonth: integer("day_of_month").notNull(), // the day of start_date; clamped to each month's last day
+    startDate: text("start_date").notNull(), // YYYY-MM-DD, the first occurrence
+    endDate: text("end_date"), // YYYY-MM-DD, inclusive; null = open-ended
+    nextDueDate: text("next_due_date"), // next date to post; null once ended
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    index("idx_recurring_due").on(t.nextDueDate),
+    index("idx_recurring_user").on(t.userId),
+    check("recurring_frequency", sql`${t.frequency} IN ('monthly', 'quarterly', 'yearly')`),
+    check("recurring_day_of_month", sql`${t.dayOfMonth} BETWEEN 1 AND 31`),
   ],
 );
 
