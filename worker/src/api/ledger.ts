@@ -6,6 +6,7 @@ import { type LedgerPage } from "../contracts/ledger";
 import { readLedger } from "../db/ledger";
 import { categoryVisible } from "./ledger-category";
 import { ledgerExportResponse } from "./ledger-export";
+import { ledgerInsightsResponse } from "./ledger-insights";
 import { LedgerDelete, LedgerPatch } from "../contracts/ledger-write";
 import { deleteLedgerEntry } from "../db/ledger-delete";
 import { saveLedgerEntry } from "../db/ledger-write";
@@ -31,8 +32,9 @@ ledgerRoutes.get("/", async (c) => {
   return c.json(body);
 });
 
-// Registered before "/:id" so "export" is never read as an entry ID.
+// Registered before "/:id" so "export" and "insights" are never read as entry IDs.
 ledgerRoutes.get("/export", ledgerExportResponse);
+ledgerRoutes.get("/insights", ledgerInsightsResponse);
 
 ledgerRoutes.get("/:id", (c) => ledgerDetailResponse(c, c.req.param("id")));
 

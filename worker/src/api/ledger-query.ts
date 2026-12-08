@@ -12,7 +12,8 @@ const Query = filters.extend({
   cursor: z.string().min(1).max(2048).optional(),
 }).strict();
 
-export function parseLedgerQuery(input: Record<string, string>, today = new Date().toISOString().slice(0, 10)) {
+/** `maxMonthSpan` is the allowed difference between the end and start months (11 = 12 calendar months). */
+export function parseLedgerQuery(input: Record<string, string>, today = new Date().toISOString().slice(0, 10), maxMonthSpan = 11) {
   const month = today.slice(0, 7);
   const end = new Date(`${month}-01T00:00:00Z`);
   end.setUTCMonth(end.getUTCMonth() + 1, 0);
@@ -21,7 +22,7 @@ export function parseLedgerQuery(input: Record<string, string>, today = new Date
   if (!query.success) return null;
   const q = query.data;
   const months = (Number(q.to.slice(0, 4)) - Number(q.from.slice(0, 4))) * 12 + Number(q.to.slice(5, 7)) - Number(q.from.slice(5, 7));
-  if (q.from > q.to || months > 11) return null;
+  if (q.from > q.to || months > maxMonthSpan) return null;
   let cursor: LedgerCursor | null = null;
   if (q.cursor) {
     try {

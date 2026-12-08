@@ -20,13 +20,14 @@ A web app where users sign in with Google, upload a receipt (image or PDF), and 
 - Upload JPG, PNG, HEIC (converted in the browser) or PDF receipts, up to 5 MB (10 MB with the resumable upload, deferred past the beta)
 - Extraction of merchant, date, time (when printed), total, tax, currency and line items, plus a category
 - Ledger view grouped by category and month, with manual edit and re-categorise
+- Spending insights per currency: change vs the previous period, spending by week or month, payment-method split (see "Ledger insights")
 - Workers AI usage (tokens and estimated neurons) recorded per model call, for cost tracking and the upgrade trigger
 - Original file saved to `Expense Receipts/` in the user's Drive, linked from each record
 
 **Out of scope (v1)**
 
 - Writing to Google Sheets
-- Multi-currency conversion, budgets, reports, exports other than the ledger CSV download
+- Multi-currency conversion, budgets, reports beyond the ledger insights, exports other than the ledger CSV download
 - Native mobile apps (the web app should still work on mobile)
 
 **Constraints**
@@ -338,6 +339,7 @@ All `/api/*` routes need a valid session cookie and are scoped to the session's 
 | POST | `/api/receipts/:id/review` | Create a missing entry: invalid-output review, or a failed receipt entered by hand | 201 / 409 |
 | POST | `/api/receipts/:id/retry` | Re-enqueue a failed receipt that still has its Drive file | 202 / 409 `not_retryable` / 409 `reupload_required` / 409 `retry_limit_reached` (beta) / 429 `daily_limit_reached` (beta) |
 | GET | `/api/ledger?from=&to=&category=` | Entries + totals by category/month | 200 |
+| GET | `/api/ledger/insights?from=&to=&category=` | Daily and payment-method totals for the insights | 200 |
 | GET | `/api/ledger/export?from=&to=&category=` | CSV download of every entry in the filtered range | 200 `text/csv` / 422 `export_too_large` |
 | PATCH | `/api/ledger/:id` | Edit fields / category | 200 |
 | DELETE | `/api/ledger/:id` | Delete entry (the Drive file is kept) | 204 |
@@ -392,6 +394,18 @@ Deletion starts from the account menu. The dialog lists what goes and what stays
 The sign-in page and the terms say that accounts and daily uploads are limited, without numbers: no page or endpoint publishes the cap or the number of accounts, and signed-in users see their own daily limit. The privacy policy commits to Google's Limited Use requirements: using Google user data in a new way needs notice and consent first.
 
 **Google projects.** Production keeps the current project, because `drive.file` access belongs to the project and moving it would lose existing receipt files. Staging and local use a second project whose consent screen stays in Testing.
+
+### Ledger insights (December 8, 2026)
+
+`GET /api/ledger/insights` takes the same `from`/`to`/`category` filters as `GET /api/ledger`, but allows a range touching 13 calendar months, because the browser also requests the previous period and a rolling window of up to 366 days can span 13 months. It rejects `cursor`/`limit` with `400 invalid_filters`, returns 404 for an inaccessible category and `422 amount_out_of_range` for unsafe sums. The response is `{ daily, payment_methods }`: `daily` sums the range by `date, category_id, currency` and `payment_methods` by `currency, payment_method` (`null` when not recorded), each with `total_minor` and `entry_count`. Both are SQL aggregates read in one D1 batch; rows are bounded by the number of entries. The route makes no Drive or AI calls.
+
+The browser makes two requests: one for the selected range and one for the previous period. It then adds three insights to each currency's totals card, never combining currencies:
+
+- **Change vs the previous period:** the range up to today (local date) against the period before it. A range of whole months that has already ended compares with the same number of whole months before it. Any other range starting on the 1st compares with the same days of the previous month(s), clamped to the end of the shorter month (so This month on Dec 8 compares Dec 1–8 with Nov 1–8). Other ranges compare with the same number of days ending the day before. The card shows the percentage (rounded to one decimal) and the amount. Each category shows its change when the currency had spending in the previous period. Categories with spending only in the previous period are not listed. A range entirely in the future shows no comparison.
+- **Spending over time:** bars for Monday-to-Sunday weeks (clipped to the range) when the range is shorter than 92 days, and calendar months otherwise. The peak bar is highlighted.
+- **Payment methods:** each method's share of the currency total and its entry count, largest first, with "Not recorded" last.
+
+Amounts are exact integer minor units summed as `BigInt`. If insights fail to load, the ledger still shows, with an inline retry.
 
 ### Ledger CSV export (November 19, 2026)
 

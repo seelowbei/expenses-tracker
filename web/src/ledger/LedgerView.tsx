@@ -2,7 +2,7 @@ import type { LedgerDetail } from "../../../worker/src/contracts/ledger";
 import { EntryEditor } from "./EntryEditor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, listCategories, listLedger, type LedgerSummary } from "../api";
+import { ApiError, getLedgerInsights, listCategories, listLedger, type LedgerSummary } from "../api";
 import { EntryDetail } from "./EntryDetail";
 import { downloadLedgerCsv } from "./export";
 import { exportErrorMessage } from "./export-error";
@@ -12,6 +12,8 @@ import { clearSession } from "../query-client";
 import { isSignedOut } from "../session-notice";
 import { SelectControl } from "./SelectControl";
 import { summarizeTotals } from "./totals";
+import { CategoryDelta, ComparisonLine, PaymentMethods, SpendingOverTime } from "./InsightPanels";
+import { compareTotals, comparisonRanges, paymentSplit, timelineBuckets, timelineSeries } from "./insights";
 
 const PRESETS: { id: RangePreset; label: string }[] = [
   { id: "month", label: "This month" }, { id: "1m", label: "1 month" }, { id: "3m", label: "3 months" }, { id: "1y", label: "1 year" }, { id: "custom", label: "Custom" },
@@ -41,6 +43,19 @@ export function LedgerView({ account, onReviewed }: { account: string; onReviewe
   const filters = { ...range, ...(category ? { category } : {}) };
   const cursor = cursors[cursors.length - 1];
   const ledger = useQuery({ queryKey: ["ledger", account, filters, cursor], queryFn: ({ signal }) => listLedger(filters, cursor, signal) });
+  // Keys start with ["ledger", account] so every ledger invalidation refreshes the insights too.
+  const insights = useQuery({ queryKey: ["ledger", account, "insights", filters], queryFn: ({ signal }) => getLedgerInsights(filters, signal) });
+  const compare = comparisonRanges(range, localDate());
+  const previousFilters = compare ? { ...compare.previous, ...(category ? { category } : {}) } : null;
+  const previous = useQuery({
+    queryKey: ["ledger", account, "insights", previousFilters], enabled: previousFilters !== null,
+    queryFn: ({ signal }) => getLedgerInsights(previousFilters!, signal),
+  });
+  const comparison = compare && insights.data && previous.data ? compareTotals(insights.data.daily, previous.data.daily, compare.current.to) : null;
+  const timeline = timelineBuckets(range);
+  const series = insights.data ? timelineSeries(insights.data.daily, timeline.buckets) : null;
+  const payments = insights.data ? paymentSplit(insights.data.payment_methods) : null;
+  const insightsFailed = insights.isError || previous.isError;
   const resetPage = () => { setCursors([undefined]); setSelected(null); };
   const selectMonth = (value: string) => {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return;
@@ -136,25 +151,38 @@ export function LedgerView({ account, onReviewed }: { account: string; onReviewe
             <div className="space-y-2">
               <h3 className="sr-only">Totals for this range</h3>
               <div className="grid gap-4 sm:grid-cols-2">
-                {summarizeTotals(ledger.data.totals).map((group) => <div key={group.currency} className="card space-y-3">
+                {summarizeTotals(ledger.data.totals).map((group) => {
+                  const cmp = comparison?.get(group.currency) ?? (comparison ? { current: 0n, previous: 0n, categories: new Map() } : null);
+                  const trend = series?.get(group.currency);
+                  const methods = payments?.get(group.currency);
+                  return <div key={group.currency} className="card space-y-3">
                   <h4>
                     <span className="muted block text-xs font-medium">{group.currency} total</span>
                     <span className="block text-2xl font-semibold tabular-nums">{formatMoney(group.total_minor, group.currency)}</span>
                   </h4>
+                  {compare && cmp && <ComparisonLine currency={group.currency} ranges={compare} clipped={compare.current.to !== range.to} current={cmp.current} previous={cmp.previous} />}
                   <dl aria-label={`${group.currency} category subtotals`} className="space-y-2.5 text-sm">
                     {group.categories.map((c) => <div key={c.category_id}>
                       <div className="flex flex-wrap items-center justify-between gap-x-3">
                         <dt className="flex min-w-0 flex-wrap items-center gap-2 break-words">{c.category_name}
                           {c.needs_review_count > 0 && <span className="pill pill-amber">{c.needs_review_count} to review</span>}</dt>
-                        <dd className="muted ml-auto tabular-nums">{formatMoney(c.total_minor, group.currency)}</dd>
+                        <dd className="ml-auto flex items-baseline gap-2">
+                          {cmp && cmp.previous > 0n && <CategoryDelta currency={group.currency}
+                            current={cmp.categories.get(c.category_id)?.current ?? 0n} previous={cmp.categories.get(c.category_id)?.previous ?? 0n} />}
+                          <span className="muted tabular-nums">{formatMoney(c.total_minor, group.currency)}</span>
+                        </dd>
                       </div>
                       <div aria-hidden="true" className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                         <div className="h-full rounded-full bg-teal-600 dark:bg-teal-500" style={{ width: `${share(c.total_minor, group.total_minor)}%` }} />
                       </div>
                     </div>)}
                   </dl>
-                </div>)}
+                  {trend && <SpendingOverTime currency={group.currency} unit={timeline.unit} buckets={timeline.buckets} values={trend} />}
+                  {methods && <PaymentMethods currency={group.currency} total={group.total_minor} methods={methods} />}
+                </div>;
+                })}
               </div>
+              {insightsFailed && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Couldn't load spending insights. <button className="underline" onClick={() => { void insights.refetch(); void previous.refetch(); }}>Retry insights</button></p>}
               <p className="muted text-xs">Totals include all matching entries, across every page.</p>
             </div>
           )}
