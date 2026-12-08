@@ -45,3 +45,23 @@ export interface LedgerDetail extends LedgerSummary {
 
 export const StoredLineItems = z.array(z.object({ description: z.string(), amount_minor: z.number().int().safe() })).max(50).nullable();
 export const StoredReasons = z.array(z.string()).nullable();
+
+/** One day's spending in one category and currency; the browser buckets these into weeks or months and period comparisons. */
+export interface LedgerDailyTotal {
+  date: string;
+  category_id: string;
+  currency: string;
+  total_minor: number;
+  entry_count: number;
+}
+export interface LedgerPaymentTotal {
+  currency: string;
+  /** `null` when the receipt did not show a payment method. */
+  payment_method: string | null;
+  total_minor: number;
+  entry_count: number;
+}
+export interface LedgerInsights {
+  daily: LedgerDailyTotal[];
+  payment_methods: LedgerPaymentTotal[];
+}

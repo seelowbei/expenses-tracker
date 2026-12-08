@@ -49,6 +49,24 @@ export async function readLedger(db: Db, userId: string, q: LedgerFilters & { cu
   ]);
 }
 
+/** Range aggregates for the insights panel: one batch, so both lists come from the same snapshot. */
+export function readLedgerInsights(db: Db, userId: string, q: LedgerFilters) {
+  const where = rangeWhere(userId, q);
+  // Exact integer text, as in readLedger, so unsafe sums cannot be rounded at the D1 JSON boundary.
+  const total = sql<string>`cast(sum(${ledger.totalMinor}) as text)`.as("total_text");
+  const count = sql<number>`count(*)`.as("entry_count");
+  return db.batch([
+    db.select({ date: ledger.txnDate, category_id: ledger.categoryId, currency: ledger.currency, total_text: total, entry_count: count })
+      .from(ledger).innerJoin(categories, categoryJoin(userId))
+      .where(where).groupBy(ledger.txnDate, ledger.categoryId, ledger.currency)
+      .orderBy(ledger.txnDate, ledger.categoryId, ledger.currency),
+    db.select({ currency: ledger.currency, payment_method: ledger.paymentMethod, total_text: total, entry_count: count })
+      .from(ledger).innerJoin(categories, categoryJoin(userId))
+      .where(where).groupBy(ledger.currency, ledger.paymentMethod)
+      .orderBy(ledger.currency, ledger.paymentMethod),
+  ]);
+}
+
 export type LedgerExportRow = Awaited<ReturnType<typeof readLedgerExport>>[number];
 
 /** Every entry in the filtered range, in list order, with the fields a spreadsheet needs (no line items). */
