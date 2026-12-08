@@ -13,6 +13,7 @@ import { prepareFile, PrepareError } from "./prepare";
 import { EnterByHand } from "./ledger/EnterByHand";
 import { ReviewInbox } from "./ledger/ReviewInbox";
 import { LedgerView } from "./ledger/LedgerView";
+import { RecurringPanel } from "./ledger/RecurringPanel";
 import { clearDeletedAccount, clearSession, NOTICE_KEY } from "./query-client";
 import { isServiceBusy, NOT_SENT_BUSY, serviceBusy } from "./service-busy";
 import { DELETE_SIGNED_OUT, isSignedOut, needsContact, sessionNotice as noticeFor, signInNotice, uploadNotice } from "./session-notice";
@@ -238,9 +239,10 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
         <ReviewInbox account={me.email} revision={reviewRevision} onSaved={reviewed} />
         <UploadCard me={me} input={input} uploads={uploads} onSendAgain={sendAgain} onFiles={(files) => void handleFiles(files)} />
         <RecentReceipts receipts={receipts} account={me.email} onEntered={reviewed} />
+        <RecurringPanel account={me.email} defaultCurrency={me.defaultCurrency} />
       </div>
       <div className="min-w-0 lg:col-start-1 lg:row-start-1">
-        <LedgerView account={me.email} onReviewed={reviewed} />
+        <LedgerView account={me.email} defaultCurrency={me.defaultCurrency} onReviewed={reviewed} />
       </div>
     </main>
   );

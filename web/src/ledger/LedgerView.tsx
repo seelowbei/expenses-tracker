@@ -7,7 +7,7 @@ import { EntryDetail } from "./EntryDetail";
 import { downloadLedgerCsv } from "./export";
 import { exportErrorMessage } from "./export-error";
 import { formatMoney, localDate, localMonth, monthLabel, monthRange, presetRange, rangeLabel, shiftMonth, type RangePreset } from "./format";
-import { ChevronIcon, DownloadIcon, RefreshIcon } from "./icons";
+import { ChevronIcon, DownloadIcon, PlusIcon, RefreshIcon } from "./icons";
 import { clearSession } from "../query-client";
 import { isSignedOut } from "../session-notice";
 import { SelectControl } from "./SelectControl";
@@ -27,9 +27,10 @@ const swatch = (id: string) => SWATCHES[[...id].reduce((h, c) => (h * 31 + c.cha
 /** Share of the currency total as a bar width; refunds or negative totals draw no bar. */
 const share = (part: bigint, total: bigint) => (part > 0n && total > 0n ? Math.min(100, Number((part * 1000n) / total) / 10) : 0);
 
-export function LedgerView({ account, onReviewed }: { account: string; onReviewed: () => void }) {
+export function LedgerView({ account, defaultCurrency, onReviewed }: { account: string; defaultCurrency: string; onReviewed: () => void }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<LedgerDetail | null>(null);
+  const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState("");
   const [preset, setPreset] = useState<RangePreset>("month");
   const [month, setMonth] = useState(localMonth);
@@ -95,6 +96,9 @@ export function LedgerView({ account, onReviewed }: { account: string; onReviewe
           setEditing(null); resetPage(); onReviewed();
           setNotice(confirmed ? "Expense deleted. Ledger totals updated." : "This expense is no longer available.");
         }} />}
+      {adding && <EntryEditor manual={{ txn_date: localDate(), currency: defaultCurrency }} account={account} focusTargetId="add-expense"
+        onClose={() => setAdding(false)} onSaved={() => { setAdding(false); setNotice("Expense added. Ledger totals updated."); }}
+        onRemoved={() => setAdding(false)} />}
 
       <div className="card space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -136,6 +140,7 @@ export function LedgerView({ account, onReviewed }: { account: string; onReviewe
             </SelectControl>
           </label>
           <button className="btn btn-icon" aria-label="Refresh ledger" title="Refresh ledger" onClick={() => { resetPage(); void ledger.refetch(); }} disabled={ledger.isFetching}><RefreshIcon /></button>
+          <button id="add-expense" className="btn btn-primary shrink-0" title="Add an expense without a receipt" onClick={() => { setAdding(true); setNotice(""); }}><PlusIcon /><span className="max-sm:sr-only">Add expense</span></button>
           <button className="btn btn-icon" aria-label="Export CSV" title="Export CSV (all entries in this range and category)" onClick={() => void exportCsv()} disabled={exporting}><DownloadIcon /></button>
           </div>
         </div>
@@ -195,6 +200,7 @@ export function LedgerView({ account, onReviewed }: { account: string; onReviewe
                   <span className="min-w-0 flex-1 break-words">
                     <span className="font-medium">{e.merchant}</span>
                     {e.receipt_status === "needs_review" && <span className="pill pill-amber ml-2">Needs review</span>}
+                    {e.source === "recurring" && <span className="pill pill-blue ml-2">Recurring</span>}
                     <span className="muted block text-xs">{e.txn_date}{e.txn_time ? ` · ${e.txn_time}` : " · Time unknown"}</span>
                   </span>
                   <span className="text-right font-medium tabular-nums">{formatMoney(e.total_minor, e.currency)}</span>

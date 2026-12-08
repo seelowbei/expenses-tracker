@@ -4,7 +4,7 @@ Nov 9, 2026
 
 **Revisions**
 
-- Dec 8, 2026 (planned, not in code): ledger entries without a receipt, entered by hand or posted by a monthly, quarterly or yearly recurring rule, for spending with no invoice such as insurance premiums paid by direct debit; a new default category, Insurance. See "Manual and recurring entries".
+- Dec 8, 2026: ledger entries without a receipt, entered by hand or posted by a monthly, quarterly or yearly recurring rule, for spending with no invoice such as insurance premiums paid by direct debit; a new default category, Insurance. See "Manual and recurring entries".
 - Dec 1, 2026 (public beta): the production user cap is 5, not 50; after its retries a failed receipt can be uploaded again the next day, and any failed receipt with its file in Drive can be entered by hand; 10 custom categories per user; a full Drive is reported; ended sessions are purged; invocation logs are off (plan, D31–D37).
 - Nov 30, 2026 (public beta, planned; each part is in code once its task in `documents/Beta release plan.md` is done): production opens to the public, capped at 50 users (5 since Dec 1, 2026); 5 upload or retry slots per user per Singapore day, unlimited for the owner; 3 manual retries per receipt; account deletion; a block list; separate Google Cloud projects for staging and production. See "Public beta".
 - Nov 11, 2026 (M3): the consumer itself sets `failed` on the last delivery (no DLQ consumer; the DLQ only catches crashed Workers, and the daily cron fails receipts left in `processing` for over an hour); post-validation reasons are stored in `receipts.review_reasons`; `POST /api/receipts/:id/retry` ships in M3; a failed queue send at upload parks the receipt for the cron; the cron also re-sends receipts queued longer than the queue's 24 h retention; a receipt whose Drive file was deleted can be uploaded again.
@@ -134,14 +134,14 @@ CREATE TABLE ledger_entries (
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL,
   reviewed_at   TEXT,                        -- explicit human confirmation; NULL until reviewed
-  recurring_id  TEXT REFERENCES recurring_expenses(id) ON DELETE SET NULL -- planned: the rule that posted it
+  recurring_id  TEXT REFERENCES recurring_expenses(id) ON DELETE SET NULL -- the rule that posted it
 );
 CREATE INDEX idx_ledger_user_cat_date ON ledger_entries(user_id, category_id, txn_date);
 CREATE INDEX idx_ledger_user_date ON ledger_entries(user_id, txn_date, txn_time);
--- Planned: a rule posts at most one entry per date, so a repeated or catching-up cron cannot double-post.
+-- A rule posts at most one entry per date, so a repeated or catching-up cron cannot double-post.
 CREATE UNIQUE INDEX idx_ledger_recurring_date ON ledger_entries(recurring_id, txn_date) WHERE recurring_id IS NOT NULL;
 
--- Planned (see "Manual and recurring entries"): a repeating expense with no invoice, e.g. an insurance premium by direct debit.
+-- See "Manual and recurring entries": a repeating expense with no invoice, e.g. an insurance premium by direct debit.
 CREATE TABLE recurring_expenses (
   id             TEXT PRIMARY KEY,
   user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -212,7 +212,7 @@ CREATE TABLE blocked_emails (
 
 **Why one row per call:** a receipt can take an extraction call, a repair call, a PDF conversion, and further calls on queue retries. Per-call rows give per-receipt cost (`SUM … GROUP BY receipt_id`), daily neurons against the free cap (`SUM(neurons_est) … GROUP BY substr(created_at, 1, 10)`, UTC days match the quota reset), and repair and failure rates, without double counting. Tokens are stored alongside the estimate so neurons can be recomputed if Cloudflare changes its rates.
 
-Default categories seeded by migration: Food & Dining, Groceries, Transport, Travel, Utilities, Housing, Shopping, Health, Entertainment, Education, Subscriptions, Business, Other. Insurance is planned as a further default (see "Manual and recurring entries"). Users can add their own; the agent is given the user's full category list.
+Default categories seeded by migration: Food & Dining, Groceries, Transport, Travel, Utilities, Housing, Shopping, Health, Entertainment, Education, Subscriptions, Business, Other. Insurance was added later (see "Manual and recurring entries"). Users can add their own; the agent is given the user's full category list.
 
 ## Key flows
 
@@ -365,14 +365,14 @@ All `/api/*` routes need a valid session cookie and are scoped to the session's 
 | POST | `/api/receipts/:id/review` | Create a missing entry: invalid-output review, or a failed receipt entered by hand | 201 / 409 |
 | POST | `/api/receipts/:id/retry` | Re-enqueue a failed receipt that still has its Drive file | 202 / 409 `not_retryable` / 409 `reupload_required` / 409 `retry_limit_reached` (beta) / 429 `daily_limit_reached` (beta) |
 | GET | `/api/ledger?from=&to=&category=` | Entries + totals by category/month | 200 |
-| POST | `/api/ledger` (planned) | Create an entry with no receipt | 201 |
+| POST | `/api/ledger` | Create an entry with no receipt | 201 |
 | GET | `/api/ledger/insights?from=&to=&category=` | Daily and payment-method totals for the insights | 200 |
 | GET | `/api/ledger/export?from=&to=&category=` | CSV download of every entry in the filtered range | 200 `text/csv` / 422 `export_too_large` |
 | PATCH | `/api/ledger/:id` | Edit fields / category | 200 |
 | DELETE | `/api/ledger/:id` | Delete entry (the Drive file is kept) | 204 |
 | GET / POST | `/api/categories` | List / add categories | 200 / 201 |
-| GET / POST | `/api/recurring` (planned) | List / add recurring rules | 200 / 201 / 409 `recurring_limit_reached` |
-| PATCH | `/api/recurring/:id` (planned) | Edit or end a rule; future entries only | 200 / 409 `rule_changed` |
+| GET / POST | `/api/recurring` | List / add recurring rules | 200 / 201 / 409 `recurring_limit_reached` |
+| PATCH | `/api/recurring/:id` | Edit or end a rule; future entries only | 200 / 409 `rule_changed` |
 
 The UI polls `GET /api/receipts?status=queued,processing` every 3 s while anything is pending, and stops when nothing is.
 
@@ -424,7 +424,7 @@ The sign-in page and the terms say that accounts and daily uploads are limited, 
 
 **Google projects.** Production keeps the current project, because `drive.file` access belongs to the project and moving it would lose existing receipt files. Staging and local use a second project whose consent screen stays in Testing.
 
-### Manual and recurring entries (December 8, 2026; planned, not in code)
+### Manual and recurring entries (December 8, 2026)
 
 Some spending has no receipt or invoice: insurance premiums and other direct debits taken from a bank account each month, cash spending, lost receipts. These entries have no receipt, so `receipt_id` is NULL. They make no Drive or AI calls and use no daily slot. Two parts, built in this order: manual entries, then recurring rules.
 
@@ -436,7 +436,7 @@ Some spending has no receipt or invoice: insurance premiums and other direct deb
 - **Posted entries.** Each has `source='recurring'`, `recurring_id` set, `txn_date` = the occurrence, and the rule's merchant, category, currency, `total_minor`, payment method and notes. `txn_time`, `tax_minor`, `line_items` and confidence are NULL. `reviewed_at` is set when the entry is posted: the person confirmed the amount when they created the rule, so posted entries count as confirmed and never appear in the receipt review inbox. A month that differs (a changed premium, a debit on another day) is corrected through the existing PATCH. PATCH keeps `source='recurring'`.
 - **Creating.** `POST /api/recurring` takes a strict object: `merchant`, `category_id`, `currency`, `total_minor`, `payment_method`, `notes` (same limits as `LedgerFields`), `frequency` (`monthly`, `quarterly` or `yearly`), `start_date` and optional `end_date` (on or after `start_date`). `start_date` may be up to 12 calendar months in the past (otherwise `400 invalid_body` on that field), so a policy already running can be backfilled; give the date of a past payment, and the server derives `day_of_month` from it. One D1 batch inserts the rule and the entries for every occurrence on or before today, and sets `next_due_date` to the first occurrence after today (NULL if that is after `end_date`). A user has at most 20 rules that have not ended; another returns `409 recurring_limit_reached`, a condition inside the insert. Success returns `201 { rule, entries_posted }`.
 - **Listing.** `GET /api/recurring` returns `{ rules }` for the session user, rules that have not ended first (by `next_due_date`), then ended ones (by `end_date`, newest first). It is bounded by the 20-rule limit plus ended rules, at most 100 returned.
-- **Editing and ending.** `PATCH /api/recurring/:id` takes a strict object with required `expected_updated_at` and any of `merchant`, `category_id`, `total_minor`, `payment_method`, `notes`, `end_date`. A stale version returns `409 rule_changed`; unknown or foreign rules and categories return `404 not_found`. Changes apply to occurrences posted after the edit; entries already posted keep their values, so an amount change at a policy renewal does not rewrite history. Setting `end_date` before `next_due_date` ends the rule (`next_due_date` NULL); setting `end_date: null` on a rule that has not ended removes the end. Ending a rule does not remove entries already posted; the person deletes any they do not want. Currency, frequency and start date (and so the day of the month) are fixed: to change them, end the rule and create a new one. There is no delete route, so posted entries keep their link to the rule; account deletion cascades.
+- **Editing and ending.** `PATCH /api/recurring/:id` takes a strict object with required `expected_updated_at` and any of `merchant`, `category_id`, `total_minor`, `payment_method`, `notes`, `end_date`. A stale version returns `409 rule_changed`, an ended rule `409 rule_ended` (it cannot be reopened); unknown or foreign rules and categories return `404 not_found`; an `end_date` before `start_date` returns `400 invalid_body` on that field. Changes apply to occurrences posted after the edit; entries already posted keep their values, so an amount change at a policy renewal does not rewrite history. Setting `end_date` before `next_due_date` ends the rule (`next_due_date` NULL); setting `end_date: null` on a rule that has not ended removes the end. Ending a rule does not remove entries already posted; the person deletes any they do not want. Currency, frequency and start date (and so the day of the month) are fixed: to change them, end the rule and create a new one. There is no delete route, so posted entries keep their link to the rule; account deletion cascades.
 - **Posting.** The daily cron (00:05 UTC, 08:05 Singapore time, so an entry appears on the morning of its date) also selects rules with `next_due_date` on or before today's Singapore date, oldest due first, 50 at a time, skipping blocked users as it does for receipts. For each rule it posts every occurrence from `next_due_date` up to today and `end_date`, at most 13 per rule per run, with `INSERT ... ON CONFLICT DO NOTHING` on the unique `(recurring_id, txn_date)` index, and advances `next_due_date` guarded by its old value. Each chunk is one D1 batch. A missed cron, or a rule left over by the 50-rule chunking, catches up on the next run without duplicates. Deleting a posted entry never brings it back, because `next_due_date` has already moved past it. Logs carry rule IDs and counts only, never merchants or amounts.
 
 **Insurance category.** A migration adds Insurance (`insurance`) as a system default category (`user_id` NULL), so every user and the extraction agent can choose it. A user's existing custom category with the same slug keeps the existing precedence rules. Re-run the extraction eval after the migration, since the agent's category list changes.

@@ -33,7 +33,9 @@ export function EntryDetail({ id, account, onEdit }: { id: string; account: stri
       <div className="flex items-center justify-between gap-3 pt-1">
         {e.drive_link
           ? <a href={e.drive_link} target="_blank" rel="noreferrer" className="btn btn-drive"><ExternalIcon />View in Drive</a>
-          : <p className="muted text-xs">Original receipt link unavailable. Your ledger entry is retained.</p>}
+          : e.receipt_id || e.source === "ai" || e.source === "ai_edited"
+            ? <p className="muted text-xs">Original receipt link unavailable. Your ledger entry is retained.</p>
+            : <p className="muted text-xs">{e.source === "recurring" ? "Added by a recurring payment. No receipt." : "Added by hand. No receipt."}</p>}
         <button className="btn btn-icon btn-edit shrink-0" aria-label="Edit entry" title="Edit entry" onClick={() => onEdit(e)}><EditIcon /></button>
       </div>
     </div>
