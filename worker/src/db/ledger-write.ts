@@ -1,9 +1,13 @@
 import { and, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 import { LedgerFields, type LedgerPatch } from "../contracts/ledger-write";
+import type { SavedFields } from "../agent/format";
 import type { Db } from "./client";
-import { categories, ledgerEntries as ledger, receipts } from "./schema";
+import { categories, ledgerEntries as ledger, receipts, type Receipt } from "./schema";
 
-export async function saveLedgerEntry(db: Db, userId: string, id: string, patch: LedgerPatch) {
+/** Called once, after the save that first reviews an AI entry with a receipt (L2b learns from it). */
+export type OnFirstReview = (review: { receipt: Receipt; saved: SavedFields }) => Promise<void>;
+
+export async function saveLedgerEntry(db: Db, userId: string, id: string, patch: LedgerPatch, onFirstReview?: OnFirstReview) {
   const owned = and(eq(ledger.userId, userId), eq(ledger.id, id));
   const current = await db.select().from(ledger).where(owned).get();
   if (!current) return "not_found";
@@ -11,8 +15,9 @@ export async function saveLedgerEntry(db: Db, userId: string, id: string, patch:
   for (const categoryId of new Set([current.categoryId, patch.category_id ?? current.categoryId])) {
     if (!await db.select({ id: categories.id }).from(categories).where(visibleCategory(categoryId)).get()) return "not_found";
   }
+  let receipt: Receipt | undefined;
   if (current.receiptId) {
-    const receipt = await db.select().from(receipts).where(and(eq(receipts.userId, userId), eq(receipts.id, current.receiptId))).get();
+    receipt = await db.select().from(receipts).where(and(eq(receipts.userId, userId), eq(receipts.id, current.receiptId))).get();
     if (!receipt) return "not_found";
     if (receipt.status !== "done" && receipt.status !== "needs_review") return "receipt_busy";
   }
@@ -58,5 +63,9 @@ export async function saveLedgerEntry(db: Db, userId: string, id: string, patch:
       eq(receipts.userId, userId), eq(receipts.id, current.receiptId ?? ""), eq(receipts.status, "needs_review"), sql`changes() = 1`,
     )),
   ]);
-  return saved.length ? "saved" : "entry_changed";
+  if (!saved.length) return "entry_changed";
+  if (receipt && current.reviewedAt === null && (current.source === "ai" || current.source === "ai_edited")) {
+    await onFirstReview?.({ receipt, saved: { txn_date: values.txn_date, currency: values.currency, total_minor: values.total_minor, tax_minor: values.tax_minor } });
+  }
+  return "saved";
 }
