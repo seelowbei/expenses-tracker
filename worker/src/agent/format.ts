@@ -223,3 +223,32 @@ export function chooseRules(rules: readonly RuleStats[]): RuleRef[] {
   }
   return out;
 }
+
+// ---- Quieter checks (L3) ----
+
+/** Review reasons a user's own reviews can quiet for a format. Every other reason always goes to review. */
+export const SOFT_REASONS = ["total_unverified", "line_items_mismatch", "low_confidence"] as const;
+export type SoftReason = (typeof SOFT_REASONS)[number];
+/** Reviews in a row where a soft reason was unnecessary before it is no longer raised for that user and format. */
+export const REVIEW_STREAK_MIN = 3;
+
+/**
+ * The soft reasons among `reasons` that may be quieted: `line_items_mismatch` only when no `total_*` reason was
+ * raised, so the total itself was checked.
+ */
+export function softReasons(reasons: readonly string[]): SoftReason[] {
+  const totalFlagged = reasons.some((r) => r.startsWith("total_"));
+  return SOFT_REASONS.filter((s) => reasons.includes(s) && !(s === "line_items_mismatch" && totalFlagged));
+}
+
+/** Splits reasons into those still raised and the soft ones whose streak reached REVIEW_STREAK_MIN. */
+export function quietReasons<R extends string>(reasons: readonly R[], streaks: ReadonlyMap<string, number>): { kept: R[]; suppressed: R[] } {
+  const soft = new Set<string>(softReasons(reasons));
+  const quiet = (r: R) => soft.has(r) && (streaks.get(r) ?? 0) >= REVIEW_STREAK_MIN;
+  return { kept: reasons.filter((r) => !quiet(r)), suppressed: reasons.filter(quiet) };
+}
+
+/** Whether the saved total, date and currency are what the model read (so a soft flag on the receipt was unnecessary). */
+export function savedAsExtracted(x: Extraction, saved: SavedFields): boolean {
+  return saved.txn_date === x.txn_date && saved.currency === x.currency && minor(x.total, x.currency) === saved.total_minor;
+}
