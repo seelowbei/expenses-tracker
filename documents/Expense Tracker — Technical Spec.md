@@ -511,7 +511,7 @@ ALTER TABLE receipts ADD COLUMN applied_rule_ids TEXT;   -- L2b; JSON array, NUL
 
 - Runs on the save that first sets `reviewed_at` on an entry with a receipt, `source` `ai` or `ai_edited`, and a complete `raw_extraction` (not a partial `invalid_output` one). Each receipt therefore contributes once.
 - For each kind `classifyCorrection` returns, upsert the rule and add a `correction` contribution.
-- If rules were applied to the receipt (L2c), add `confirmed` for each whose fixed value the user kept, and `rejected` for each whose field the user changed.
+- If rules were applied to the receipt (L2c), each applied rule's field is judged against the rule's fix instead of being classified, so a kept fix is not counted twice. The fix is not stored: it is computed again from `raw_extraction` and the rule, which gives the same value. If the saved field equals the fix, add `confirmed`; otherwise add `rejected`, and classify the user's own value as usual (it may teach a different rule).
 - The writes run after the save's batch, best effort: a failure is logged (receipt ID and error code only) and never fails the save.
 - L2b applies nothing. Its counts (`worker/scripts/format-rules.sql`, below) show which formats fail and how, which the operator turns into eval cases and prompt or code fixes.
 
@@ -532,7 +532,14 @@ ALTER TABLE receipts ADD COLUMN applied_rule_ids TEXT;   -- L2b; JSON array, NUL
 - For each rule, compute the fix from the table above using only this receipt's extraction. Skip it if it cannot be computed (no line with that label, an invalid swapped date) or would make the total negative. At most one rule per field.
 - Each applied rule sets the entry's value, adds the review reason `format_rule_applied` and adds its ID to `receipts.applied_rule_ids`. The receipt always goes to `needs_review`: a rule never changes a value without the user seeing it.
 - `raw_extraction` stays the model's output, so L1 keeps measuring the model.
-- The editor shows "Adjusted using a known fix for this receipt format. Check it against the receipt." on each changed field; the detail DTO gains the changed field names.
+- The entry keeps `source='ai'` until the user's save changes it (then `ai_edited`, as today), so a kept fix leaves `source='ai'` on a value the model did not read. `source` therefore does not mean "model output untouched"; L1 compares with `raw_extraction` and splits by `applied_rule_ids`.
+
+**Review flow (L2c).** The user who uploaded the receipt reviews it, in their own review inbox, like any other `needs_review` receipt. The owner never reviews other users' receipts, and nobody else sees them: every query is scoped to the session user. The operator's part is only the rules themselves (approving or re-enabling one by hand).
+
+1. The entry is created with the fixed values and `reviewed_at` NULL, and the receipt is `needs_review`. As with any flagged receipt, the entry counts in totals at once and the CSV export marks it `needs_review`.
+2. The receipt appears in the uploader's pending review list.
+3. The editor shows the receipt beside the fields. "What to check" says, for `format_rule_applied`: "A known fix for this receipt format changed the fields marked below. Check them against the receipt." Each changed field is marked and shows the value the receipt reading gave ("Receipt reading: 12.30"), so the user can compare both with the image. The detail DTO gains `rule_changes`: an array of `{ field, extracted }`, with `extracted` in the field's stored form (minor units for amounts). Other reasons are shown as today.
+4. The user saves. `PATCH /api/ledger/:id` sets `reviewed_at`, and the receipt becomes `done`. L2b records `confirmed` if the field still holds the fix, `rejected` if the user changed it.
 
 **Safety and privacy.**
 
