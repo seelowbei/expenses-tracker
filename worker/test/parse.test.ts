@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { extractJsonObject, normalizeDate, normalizeTime, parseExtraction } from "../src/agent/parse";
+import { DEFAULT_CATEGORIES } from "../src/agent/categories";
+import { dropDoubleCountedDiscounts, extractJsonObject, normalizeDate, normalizeTime, parseExtraction } from "../src/agent/parse";
+import { postValidate } from "../src/agent/validate";
 
 describe("normalizeTime", () => {
   it("converts 12-hour times to 24-hour", () => {
@@ -185,5 +187,59 @@ describe("parseExtraction", () => {
     expect(!r.ok && r.partial).toEqual({});
     const bad = parseExtraction('{"merchant": "x",}');
     expect(!bad.ok && bad.partial).toEqual({});
+  });
+});
+
+describe("savings summaries counted twice", () => {
+  const reply = (line_items: { description: string; amount: number }[], total: number, tax: number | null = null) => JSON.stringify({
+    merchant: "Kopitiam", txn_date: "15/12/2026", txn_time: "19:08", currency: "SGD", total, total_text: `Total $${total.toFixed(2)}`,
+    tax, payment_method: "VISA", line_items, category_slug: "food-dining", confidence: 1,
+  });
+  const slugs = DEFAULT_CATEGORIES.map((c) => c.slug);
+
+  it("drops the savings summary when item prices already include the deals (digital receipt)", () => {
+    const r = parseExtraction(reply([
+      { description: "3. Lean Meat Soup", amount: 5.31 },
+      { description: "Braised Egg", amount: 0.9 },
+      { description: "Savings from deals", amount: -0.69 },
+    ], 6.21));
+    expect(r.ok && r.value.line_items).toEqual([
+      { description: "3. Lean Meat Soup", amount: 5.31 },
+      { description: "Braised Egg", amount: 0.9 },
+    ]);
+    expect(r.ok && r.value.total).toBe(6.21);
+    expect(r.ok && postValidate(r.value, slugs, "2026-12-16")).toMatchObject({ status: "done", reasons: [] });
+  });
+
+  it("keeps a real discount line when items are at full price (thermal receipt)", () => {
+    const items = [
+      { description: "3. Lean Meat Soup", amount: 5.9 },
+      { description: "White rice", amount: 1 },
+      { description: "App Payment Disc (10.00%)", amount: -0.69 },
+    ];
+    const r = parseExtraction(reply(items, 6.21));
+    expect(r.ok && r.value.line_items).toEqual(items);
+    expect(r.ok && postValidate(r.value, slugs, "2026-12-16").status).toBe("done");
+  });
+
+  it("matches total - tax as well as the total (the eval's GST-inclusive Kopitiam receipt)", () => {
+    const items = [{ description: "Veg", amount: 2.97 }, { description: "Meat", amount: 1.53 }, { description: "Savings from deals", amount: -0.5 }];
+    expect(dropDoubleCountedDiscounts(items, 4.5, 0.37)).toEqual(items.slice(0, 2));
+    expect(dropDoubleCountedDiscounts([{ amount: 4.13 }, { amount: -0.2 }], 4.5, 0.37)).toEqual([{ amount: 4.13 }]);
+  });
+
+  it("changes nothing when the positive items do not add up either, or there is no negative line", () => {
+    const off = [{ amount: 5.0 }, { amount: 0.9 }, { amount: -0.69 }];
+    expect(dropDoubleCountedDiscounts(off, 6.21, null)).toBe(off);
+    const plain = [{ amount: 5.0 }, { amount: 0.9 }];
+    expect(dropDoubleCountedDiscounts(plain, 6.21, null)).toBe(plain);
+    const onlyNegative = [{ amount: -0.69 }];
+    expect(dropDoubleCountedDiscounts(onlyNegative, 0, null)).toBe(onlyNegative);
+  });
+
+  it("leaves malformed items for the schema to reject", () => {
+    const bad = [{ amount: "5.31x" }, { amount: -0.69 }];
+    expect(dropDoubleCountedDiscounts(bad, 5.31, null)).toBe(bad);
+    expect(dropDoubleCountedDiscounts([{ amount: 5.31 }, { amount: -0.69 }], "6.21", null)).toEqual([{ amount: 5.31 }, { amount: -0.69 }]);
   });
 });
