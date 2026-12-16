@@ -17,12 +17,18 @@
 --               (the flag was unnecessary for the fields the checks protect)
 --   quieted     per review reason L3 quieted (receipts.suppressed_reasons): n = entries where total, date and currency
 --               were all unchanged (quieting was right), so total - n are errors L3 let through unflagged
+--   rules       applied / not_applied: reviewed entries whose receipt had format rules applied (receipts.applied_rule_ids)
+--               or not, n = total, date or currency differs from the model's reading (on applied ones, a kept fix
+--               counts: the model was wrong). Rule outcomes are in scripts/format-rules.sql
+--   prompt      per receipts.prompt_version ('none' before L2a): n = total, date or currency edited
 --   unflagged   core_field_edited: reviewed entries with no review reason and none quieted whose total, date or
 --               currency was edited (errors no check caught)
 WITH base AS (
   SELECT
     l.merchant, l.txn_date, l.txn_time, l.currency, l.total_minor, l.tax_minor, l.confidence, l.reviewed_at,
     c.slug AS category_slug, r.raw_extraction AS raw, r.review_reasons AS reasons, r.suppressed_reasons AS quieted,
+    coalesce(r.prompt_version, 'none') AS prompt,
+    CASE WHEN r.applied_rule_ids IS NOT NULL AND json_valid(r.applied_rule_ids) AND json_array_length(r.applied_rule_ids) > 0 THEN 1 ELSE 0 END AS ruled,
     -- Minor-unit scale of the extracted currency: overrides from src/agent/money.ts, else 2 decimals.
     CASE
       WHEN upper(json_extract(r.raw_extraction, '$.currency')) IN ('JPY','KRW','VND','CLP','ISK','UGX','PYG','XAF','XOF') THEN 1
@@ -71,6 +77,9 @@ agg AS (
     coalesce(sum(tax_edited), 0) AS tax,
     coalesce(sum(category_edited), 0) AS category,
     coalesce(sum(quiet), 0) AS quiet,
+    coalesce(sum(ruled), 0) AS ruled,
+    coalesce(sum(ruled AND core_edited), 0) AS ruled_core,
+    coalesce(sum(NOT ruled AND core_edited), 0) AS unruled_core,
     coalesce(sum(NOT flagged AND NOT quiet), 0) AS unflagged,
     coalesce(sum(NOT flagged AND NOT quiet AND core_edited), 0) AS unflagged_core,
     (SELECT count(*) FROM base WHERE reviewed_at IS NULL AND confidence IS NOT NULL
@@ -97,6 +106,8 @@ fixed AS (
     json_array('field', 'total', agg.n, agg.total, 14),
     json_array('field', 'tax', agg.n, agg.tax, 15),
     json_array('field', 'category', agg.n, agg.category, 16),
+    json_array('rules', 'applied', agg.ruled, agg.ruled_core, 26),
+    json_array('rules', 'not_applied', agg.n - agg.ruled, agg.unruled_core, 27),
     json_array('unflagged', 'core_field_edited', agg.unflagged, agg.unflagged_core, 30)
   )) m
 ),
@@ -110,6 +121,10 @@ rows AS (
   SELECT 'quieted', j.value, count(*), sum(NOT s.core_edited), 25
   FROM scored s, json_each(CASE WHEN s.quiet THEN s.quieted ELSE '[]' END) j
   GROUP BY j.value
+  UNION ALL
+  SELECT 'prompt', prompt, count(*), sum(core_edited), 28
+  FROM scored
+  GROUP BY prompt
 )
 SELECT section, metric, total, n,
   CASE WHEN total > 0 THEN round(100.0 * n / total, 1) END AS pct
