@@ -42,7 +42,10 @@ it("0004 backfills one upload event per accepted receipt, on its Singapore day, 
     event("new-year", "b", "2027-01-01", "2026-12-31T16:00:00.000Z"),
   ]);
   expect(await d1.prepare("SELECT count(DISTINCT id) AS n FROM usage_events WHERE length(id) = 32").first("n")).toBe(6);
-  expect(await snapshot()).toEqual(before);
+  // Later migrations add columns; the rows must be unchanged in the columns they had before.
+  const columns = Object.keys(before[0]!);
+  const after = (await snapshot()).map((row) => Object.fromEntries(columns.map((c) => [c, (row as Record<string, unknown>)[c]])));
+  expect(after).toEqual(before);
 
   // Usage outlives the receipt, but not the account.
   await d1.prepare("DELETE FROM receipts WHERE id = 'at-midnight'").run();

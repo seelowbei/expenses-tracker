@@ -1,5 +1,11 @@
 import { EXTRACTION_SHAPE } from "./schema";
 
+/**
+ * Stored on each receipt with its extraction, so the correction report can compare prompt versions
+ * (spec, "Learning from corrections", L2a). Change it whenever the prompt, schema shape or normalisation changes.
+ */
+export const PROMPT_VERSION = "2026-12-16";
+
 export interface PromptContext {
   locale: string;
   defaultCurrency: string;

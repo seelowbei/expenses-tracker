@@ -61,6 +61,7 @@ export const receipts = sqliteTable(
     rawExtraction: text("raw_extraction"),
     retryAfter: text("retry_after"),
     reviewReasons: text("review_reasons"), // JSON array of ReviewReason, set with needs_review (M3)
+    promptVersion: text("prompt_version"), // PROMPT_VERSION of the extraction in raw_extraction (L2a)
     createdAt: text("created_at").notNull(),
   },
   (t) => [unique().on(t.userId, t.sha256), index("idx_receipts_user_status").on(t.userId, t.status)],

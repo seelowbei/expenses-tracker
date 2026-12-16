@@ -71,6 +71,13 @@
       "when": 1796728424703,
       "tag": "0009_seed_insurance_category",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797422483127,
+      "tag": "0010_receipts_prompt_version",
+      "breakpoints": true
     }
   ]
 }
