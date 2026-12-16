@@ -1,6 +1,6 @@
 // Format rules and their contributions (spec, "Learning from corrections", L2).
-import { and, eq, notExists, sql } from "drizzle-orm";
-import { classifyCorrection, labelSignature, merchantKey, type CorrectionKind, type SavedFields } from "../agent/format";
+import { and, eq, isNull, ne, notExists, sql } from "drizzle-orm";
+import { classifyCorrection, labelSignature, merchantKey, type CorrectionKind, type RuleStats, type SavedFields } from "../agent/format";
 import { Extraction } from "../agent/schema";
 import type { Db } from "./client";
 import { formatRuleContributions, formatRules, type Receipt } from "./schema";
@@ -64,4 +64,31 @@ export async function learnFromReview(db: Db, lesson: ReviewLesson): Promise<Cor
   const [first, ...rest] = statements;
   await db.batch([first!, ...rest]);
   return corrections.map((c) => c.kind);
+}
+
+export interface ReceiptFormat { merchantKey: string; mimeType: string; currency: string }
+
+/**
+ * L2c: the usable rules for a format with their contribution counts as `userId` sees them, in one indexed read
+ * (the unique index starts with the format). Disabled and `other` rules are left out.
+ */
+export async function ruleStatsFor(db: Db, userId: string, format: ReceiptFormat): Promise<RuleStats[]> {
+  const c = formatRuleContributions;
+  const teaching = sql`${c.outcome} IN ('correction', 'confirmed')`;
+  const rows = await db.select({
+    id: formatRules.id,
+    kind: formatRules.kind,
+    evidence: formatRules.evidence,
+    approved: sql<number>`${formatRules.approvedAt} IS NOT NULL`,
+    teachingUsers: sql<number>`COUNT(DISTINCT CASE WHEN ${teaching} THEN ${c.userId} END)`,
+    teaching: sql<number>`COALESCE(SUM(${teaching}), 0)`,
+    ownerOnly: sql<number>`COALESCE(MIN(${c.isOwner}), 0)`,
+    ownTeaching: sql<number>`COALESCE(SUM(${c.userId} = ${userId} AND ${teaching}), 0)`,
+    ownRejected: sql<number>`COALESCE(SUM(${c.userId} = ${userId} AND ${c.outcome} = 'rejected'), 0)`,
+  }).from(formatRules)
+    .leftJoin(c, eq(c.ruleId, formatRules.id))
+    .where(and(eq(formatRules.merchantKey, format.merchantKey), eq(formatRules.mimeType, format.mimeType),
+      eq(formatRules.currency, format.currency), ne(formatRules.kind, "other"), isNull(formatRules.disabledAt)))
+    .groupBy(formatRules.id);
+  return rows.map((r) => ({ ...r, approved: r.approved === 1, ownerOnly: r.ownerOnly === 1 }));
 }

@@ -173,3 +173,53 @@ export function applyRules(x: Extraction, rules: readonly RuleRef[], today: stri
   }
   return { extraction: fixed, applied };
 }
+
+// ---- Which rules apply to a user (L2c) ----
+
+/** Users who must agree before a rule is shared with everyone. */
+export const FORMAT_RULE_MIN_USERS = 2;
+/** A user's own corrections (or the owner's, for a shared rule) that make a rule apply. */
+export const FORMAT_RULE_MIN_OWN = 2;
+/** Rejections by one user that stop a rule for that user. */
+export const FORMAT_RULE_MAX_REJECTIONS = 2;
+
+/** A rule for the receipt's format with its contribution counts, as seen by one user. */
+export interface RuleStats extends RuleRef {
+  approved: boolean;
+  /** Distinct users with a correction or confirmed contribution. */
+  teachingUsers: number;
+  /** Correction and confirmed contributions, all users. */
+  teaching: number;
+  /** Every contribution is the owner's. */
+  ownerOnly: boolean;
+  /** This user's correction and confirmed contributions. */
+  ownTeaching: number;
+  /** This user's rejections. */
+  ownRejected: number;
+}
+
+function isShared(rule: RuleStats, sameField: readonly RuleStats[]): boolean {
+  if (rule.approved) return true;
+  const taught = rule.teachingUsers >= FORMAT_RULE_MIN_USERS || (rule.ownerOnly && rule.teaching >= FORMAT_RULE_MIN_OWN);
+  // Users disagree when another rule for the field has as many teaching users: then neither is shared.
+  return taught && !sameField.some((other) => other.id !== rule.id && other.teachingUsers >= rule.teachingUsers);
+}
+
+/**
+ * The rules to apply for one user, at most one per field: the user's own rule (taught by their own corrections)
+ * wins, else the shared rule with the most teaching users. A rule the user rejected twice never applies to them.
+ * Disabled and `other` rules must already be left out.
+ */
+export function chooseRules(rules: readonly RuleStats[]): RuleRef[] {
+  const out: RuleRef[] = [];
+  for (const field of ["txn_date", "total", "currency"] as const) {
+    const sameField = rules.filter((r) => ruleField(r.kind) === field);
+    const usable = sameField.filter((r) => r.ownRejected < FORMAT_RULE_MAX_REJECTIONS);
+    const most = (key: "ownTeaching" | "teachingUsers") => (a: RuleStats, b: RuleStats) => b[key] - a[key];
+    const personal = usable.filter((r) => r.ownTeaching >= FORMAT_RULE_MIN_OWN).sort(most("ownTeaching"))[0];
+    const shared = usable.filter((r) => isShared(r, sameField)).sort(most("teachingUsers"))[0];
+    const pick = personal ?? shared;
+    if (pick) out.push({ id: pick.id, kind: pick.kind, evidence: pick.evidence });
+  }
+  return out;
+}

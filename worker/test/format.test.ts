@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRules, classifyCorrection, fixValue, labelSignature, merchantKey, normaliseLabel, ruleField, type CorrectionKind, type SavedFields } from "../src/agent/format";
+import { applyRules, chooseRules, classifyCorrection, fixValue, labelSignature, merchantKey, normaliseLabel, ruleField, type CorrectionKind, type RuleStats, type SavedFields } from "../src/agent/format";
 import type { Extraction } from "../src/agent/schema";
 
 describe("merchantKey", () => {
@@ -147,5 +147,45 @@ describe("applying rules", () => {
   it("skips a rule it can't compute and tries the next one for the field", () => {
     const r = applyRules(x, [rule("total_wrong_line", "grand total", "a"), rule("total_tax_added", "", "b")], today);
     expect(r.applied).toEqual([{ id: "b", field: "total" }]);
+  });
+});
+
+describe("chooseRules", () => {
+  const stats = (id: string, kind: CorrectionKind, over: Partial<RuleStats> = {}): RuleStats => ({
+    id, kind, evidence: "", approved: false, teachingUsers: 1, teaching: 1, ownerOnly: false, ownTeaching: 0, ownRejected: 0, ...over,
+  });
+  const ids = (rules: RuleStats[]) => chooseRules(rules).map((r) => r.id);
+
+  it("applies a rule taught by 2 users, the owner twice, or approved by the operator", () => {
+    expect(ids([stats("a", "total_wrong_line", { teachingUsers: 2, teaching: 2 })])).toEqual(["a"]);
+    expect(ids([stats("a", "total_wrong_line", { ownerOnly: true, teaching: 2 })])).toEqual(["a"]);
+    expect(ids([stats("a", "total_wrong_line", { approved: true })])).toEqual(["a"]);
+    expect(ids([stats("a", "total_wrong_line")])).toEqual([]);
+    expect(ids([stats("a", "total_wrong_line", { ownerOnly: true })])).toEqual([]);
+  });
+
+  it("applies a user's own rule after their own 2 corrections, whatever others think", () => {
+    expect(ids([stats("a", "total_wrong_line", { ownTeaching: 2, teaching: 2 })])).toEqual(["a"]);
+    const shared = stats("s", "total_wrong_line", { teachingUsers: 3, teaching: 3 });
+    expect(ids([shared, stats("mine", "total_tax_added", { ownTeaching: 2, teaching: 2 })])).toEqual(["mine"]);
+  });
+
+  it("stops a rule for a user who rejected it twice, but not for others", () => {
+    const shared = { teachingUsers: 2, teaching: 2 };
+    expect(ids([stats("a", "total_wrong_line", { ...shared, ownRejected: 2 })])).toEqual([]);
+    expect(ids([stats("a", "total_wrong_line", { ...shared, ownRejected: 1 })])).toEqual(["a"]);
+  });
+
+  it("shares neither rule when users disagree, unless the operator approved one", () => {
+    const a = stats("a", "total_wrong_line", { evidence: "nett total", teachingUsers: 2, teaching: 2 });
+    const b = stats("b", "total_tax_added", { teachingUsers: 2, teaching: 2 });
+    expect(ids([a, b])).toEqual([]);
+    expect(ids([a, { ...b, teachingUsers: 3, teaching: 3 }])).toEqual(["b"]);
+    expect(ids([{ ...a, approved: true }, b])).toEqual(["a"]);
+  });
+
+  it("picks one rule per field, in date, total, currency order", () => {
+    const on = { teachingUsers: 2, teaching: 2 };
+    expect(ids([stats("c", "currency_wrong", on), stats("t", "total_tax_removed", on), stats("d", "date_day_month_swapped", on)])).toEqual(["d", "t", "c"]);
   });
 });
