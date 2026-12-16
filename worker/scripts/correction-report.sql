@@ -11,15 +11,24 @@
 -- Deleted entries are gone and not counted.
 --
 -- Rows: section, metric, total, n, pct (= n / total).
---   population  reviewed / unreviewed / invalid_output / flagged / any_field_edited
+--   population  reviewed / unreviewed / invalid_output / flagged / quieted / quieted_unreviewed / any_field_edited
 --   field       per field: n = entries whose final value differs from the extraction
 --   reason      per review reason: n = entries where total, date and currency were all unchanged
 --               (the flag was unnecessary for the fields the checks protect)
---   unflagged   core_field_edited: reviewed entries with no review reason whose total, date or currency was edited
+--   quieted     per review reason L3 quieted (receipts.suppressed_reasons): n = entries where total, date and currency
+--               were all unchanged (quieting was right), so total - n are errors L3 let through unflagged
+--   rules       applied / not_applied: reviewed entries whose receipt had format rules applied (receipts.applied_rule_ids)
+--               or not, n = total, date or currency differs from the model's reading (on applied ones, a kept fix
+--               counts: the model was wrong). Rule outcomes are in scripts/format-rules.sql
+--   prompt      per receipts.prompt_version ('none' before L2a): n = total, date or currency edited
+--   unflagged   core_field_edited: reviewed entries with no review reason and none quieted whose total, date or
+--               currency was edited (errors no check caught)
 WITH base AS (
   SELECT
     l.merchant, l.txn_date, l.txn_time, l.currency, l.total_minor, l.tax_minor, l.confidence, l.reviewed_at,
-    c.slug AS category_slug, r.raw_extraction AS raw, r.review_reasons AS reasons,
+    c.slug AS category_slug, r.raw_extraction AS raw, r.review_reasons AS reasons, r.suppressed_reasons AS quieted,
+    coalesce(r.prompt_version, 'none') AS prompt,
+    CASE WHEN r.applied_rule_ids IS NOT NULL AND json_valid(r.applied_rule_ids) AND json_array_length(r.applied_rule_ids) > 0 THEN 1 ELSE 0 END AS ruled,
     -- Minor-unit scale of the extracted currency: overrides from src/agent/money.ts, else 2 decimals.
     CASE
       WHEN upper(json_extract(r.raw_extraction, '$.currency')) IN ('JPY','KRW','VND','CLP','ISK','UGX','PYG','XAF','XOF') THEN 1
@@ -43,7 +52,8 @@ reviewed AS (
          ELSE CAST(round(json_extract(raw, '$.tax') * scale) AS INTEGER) IS NOT tax_minor END AS tax_edited,
     -- An unknown slug was stored as "other": keeping "other" still counts as a category edit.
     lower(trim(json_extract(raw, '$.category_slug'))) IS NOT category_slug AS category_edited,
-    CASE WHEN json_valid(reasons) AND json_array_length(reasons) > 0 THEN 1 ELSE 0 END AS flagged
+    CASE WHEN json_valid(reasons) AND json_array_length(reasons) > 0 THEN 1 ELSE 0 END AS flagged,
+    CASE WHEN json_valid(quieted) AND json_array_length(quieted) > 0 THEN 1 ELSE 0 END AS quiet
   FROM base
   WHERE reviewed_at IS NOT NULL AND confidence IS NOT NULL
 ),
@@ -66,8 +76,14 @@ agg AS (
     coalesce(sum(total_edited), 0) AS total,
     coalesce(sum(tax_edited), 0) AS tax,
     coalesce(sum(category_edited), 0) AS category,
-    coalesce(sum(NOT flagged), 0) AS unflagged,
-    coalesce(sum(NOT flagged AND core_edited), 0) AS unflagged_core,
+    coalesce(sum(quiet), 0) AS quiet,
+    coalesce(sum(ruled), 0) AS ruled,
+    coalesce(sum(ruled AND core_edited), 0) AS ruled_core,
+    coalesce(sum(NOT ruled AND core_edited), 0) AS unruled_core,
+    coalesce(sum(NOT flagged AND NOT quiet), 0) AS unflagged,
+    coalesce(sum(NOT flagged AND NOT quiet AND core_edited), 0) AS unflagged_core,
+    (SELECT count(*) FROM base WHERE reviewed_at IS NULL AND confidence IS NOT NULL
+       AND json_valid(quieted) AND json_array_length(quieted) > 0) AS quiet_unreviewed,
     (SELECT count(*) FROM base WHERE reviewed_at IS NULL AND confidence IS NOT NULL) AS unreviewed,
     (SELECT count(*) FROM base WHERE reviewed_at IS NOT NULL AND confidence IS NULL) AS invalid_output
   FROM scored
@@ -80,7 +96,9 @@ fixed AS (
     json_array('population', 'unreviewed', NULL, agg.unreviewed, 2),
     json_array('population', 'invalid_output', NULL, agg.invalid_output, 3),
     json_array('population', 'flagged', agg.n, agg.flagged, 4),
-    json_array('population', 'any_field_edited', agg.n, agg.any_edited, 5),
+    json_array('population', 'quieted', agg.n, agg.quiet, 5),
+    json_array('population', 'quieted_unreviewed', NULL, agg.quiet_unreviewed, 6),
+    json_array('population', 'any_field_edited', agg.n, agg.any_edited, 7),
     json_array('field', 'merchant', agg.n, agg.merchant, 10),
     json_array('field', 'txn_date', agg.n, agg.txn_date, 11),
     json_array('field', 'txn_time', agg.n, agg.txn_time, 12),
@@ -88,6 +106,8 @@ fixed AS (
     json_array('field', 'total', agg.n, agg.total, 14),
     json_array('field', 'tax', agg.n, agg.tax, 15),
     json_array('field', 'category', agg.n, agg.category, 16),
+    json_array('rules', 'applied', agg.ruled, agg.ruled_core, 26),
+    json_array('rules', 'not_applied', agg.n - agg.ruled, agg.unruled_core, 27),
     json_array('unflagged', 'core_field_edited', agg.unflagged, agg.unflagged_core, 30)
   )) m
 ),
@@ -97,6 +117,14 @@ rows AS (
   SELECT 'reason', j.value, count(*), sum(NOT s.core_edited), 20
   FROM scored s, json_each(CASE WHEN s.flagged THEN s.reasons ELSE '[]' END) j
   GROUP BY j.value
+  UNION ALL
+  SELECT 'quieted', j.value, count(*), sum(NOT s.core_edited), 25
+  FROM scored s, json_each(CASE WHEN s.quiet THEN s.quieted ELSE '[]' END) j
+  GROUP BY j.value
+  UNION ALL
+  SELECT 'prompt', prompt, count(*), sum(core_edited), 28
+  FROM scored
+  GROUP BY prompt
 )
 SELECT section, metric, total, n,
   CASE WHEN total > 0 THEN round(100.0 * n / total, 1) END AS pct
