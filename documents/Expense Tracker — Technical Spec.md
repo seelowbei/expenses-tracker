@@ -112,6 +112,7 @@ CREATE TABLE receipts (
   retry_after    TEXT,                       -- ISO-8601 UTC; set when parked for the AI quota (status queued), cleared on re-enqueue
   review_reasons TEXT,                       -- JSON array of post-validation reasons (e.g. ["total_mismatch","repaired"]); set with needs_review
   prompt_version TEXT,                       -- PROMPT_VERSION that produced raw_extraction (L2a); NULL before Dec 2026
+  applied_rule_ids TEXT,                     -- JSON array of format rule IDs applied (L2c); tables in "Learning from corrections"
   created_at     TEXT NOT NULL,
   UNIQUE (user_id, sha256)
 );
@@ -478,9 +479,9 @@ Built in three parts: **L2a** changes the extraction, **L2b** learns rules witho
 | `total_wrong_line` | saved total equals an `amounts_seen` amount other than the extracted total | that line's normalised label | the amount on the line with that label |
 | `total_tax_added` | saved total = extracted total + extracted tax | none | total + tax |
 | `total_tax_removed` | saved total = extracted total − extracted tax | none | total − tax |
-| `currency_wrong` | only the currency differs | the saved ISO code | that currency |
+| `currency_wrong` | the currency differs and the saved total is the extracted amount in the saved currency's minor units | the saved ISO code | that currency |
 
-Any other change to date, total, tax or currency is counted as `other` and never becomes a rule. Merchant, category, time, payment method, notes and line-item edits teach nothing.
+The total kinds are tried in table order: the first summary line, top to bottom, whose amount equals the saved total, then tax added, then removed. A currency change judges the amounts on its own: with a different total it is `other`. Any other change to date, total, tax or currency is `other`: stored as a rule row of kind `other` so the operator sees which formats fail in ways no kind describes, and never applied. Merchant, category, time, payment method, notes and line-item edits teach nothing.
 
 **Data.** One additive migration with L2b (`receipts.prompt_version` ships earlier, with L2a):
 
@@ -514,10 +515,11 @@ ALTER TABLE receipts ADD COLUMN applied_rule_ids TEXT;   -- L2b; JSON array, NUL
 **L2b: learning.**
 
 - Runs on the save that first sets `reviewed_at` on an entry with a receipt, `source` `ai` or `ai_edited`, and a complete `raw_extraction` (not a partial `invalid_output` one). Each receipt therefore contributes once.
-- For each kind `classifyCorrection` returns, upsert the rule and add a `correction` contribution.
-- If rules were applied to the receipt (L2c), each applied rule's field is judged against the rule's fix instead of being classified, so a kept fix is not counted twice. The fix is not stored: it is computed again from `raw_extraction` and the rule, which gives the same value. If the saved field equals the fix, add `confirmed`; otherwise add `rejected`, and classify the user's own value as usual (it may teach a different rule).
+- For each kind `classifyCorrection` returns, upsert the rule and add a `correction` contribution (with the owner flag and the receipt's label signature).
+- Extractions stored before L2a have no `amounts_seen`; they are read with `[]`, so they still teach date, tax and currency corrections.
 - The writes run after the save's batch, best effort: a failure is logged (receipt ID and error code only) and never fails the save.
 - L2b applies nothing, so its counts (`worker/scripts/format-rules.sql`, below) can be checked before L2c.
+- Implemented in `src/agent/format.ts` (pure functions) and `src/db/format-rules.ts`, called from `PATCH /api/ledger/:id`.
 
 **When a rule applies.** A rule is either shared (applies to every user) or personal (applies to one user). There is one set of rules; personal activation is worked out from that user's own contributions, so it needs no extra rows. Contributions are counted when the rule is read, so a deleted account leaves every count at once.
 
@@ -529,14 +531,15 @@ ALTER TABLE receipts ADD COLUMN applied_rule_ids TEXT;   -- L2b; JSON array, NUL
 - **Turned off for one user:** when U has 2 `rejected` contributions (`FORMAT_RULE_MAX_REJECTIONS`), the rule no longer applies to U's receipts, shared or not. It still applies to other users.
 - **Disabled for everyone** (`disabled_at` set): when users disagree, meaning another rule for the same format and field has at least as many contributing users; or when 2 distinct users have each turned it off for themselves; or when the owner has. One user's rejections therefore never remove a rule from other users. Re-enabling is by hand.
 - **Choosing one rule per field:** a user's personal rule wins over a different shared rule for the same format and field, so a user whose receipts differ keeps their own fix. Otherwise the shared rule with the most contributing users wins.
-- The daily cron deletes rules with no contributions left, at most 100 per run.
+- Rules with no contributions left are deleted in the account deletion batch, the only way contributions disappear (they cascade with the receipt and the account), so a merchant key goes with its last contributor.
 
 **L2c: applying.**
 
-- In the queue consumer, after post-validation and before the ledger insert, read the rules that apply to this user for the receipt's format, shared or personal (one indexed D1 read with the contribution counts).
+- In the queue consumer, after post-validation and before the ledger insert, read the rules that apply (never kind `other`) to this user for the receipt's format, shared or personal (one indexed D1 read with the contribution counts).
 - For each rule, compute the fix from the table above using only this receipt's extraction. Skip it if it cannot be computed (no line with that label, an invalid swapped date) or would make the total negative. At most one rule per field.
 - Each applied rule sets the entry's value, adds the review reason `format_rule_applied` and adds its ID to `receipts.applied_rule_ids`. The receipt always goes to `needs_review`: a rule never changes a value without the user seeing it.
 - `raw_extraction` stays the model's output, so L1 keeps measuring the model.
+- **Judging applied rules.** On the first reviewed save (as in L2b), each applied rule's field is judged against the rule's fix instead of being classified, so a kept fix is not counted twice. The fix is not stored: it is computed again from `raw_extraction` and the rule, which gives the same value. If the saved field equals the fix, add `confirmed`; otherwise add `rejected`, and classify the user's own value as usual (it may teach a different rule).
 - The entry keeps `source='ai'` until the user's save changes it (then `ai_edited`, as today), so a kept fix leaves `source='ai'` on a value the model did not read. `source` therefore does not mean "model output untouched"; L1 compares with `raw_extraction` and splits by `applied_rule_ids`.
 
 **Review flow (L2c).** The user who uploaded the receipt reviews it, in their own review inbox, like any other `needs_review` receipt. The owner never reviews other users' receipts, and nobody else sees them: every query is scoped to the session user. The operator's part is only the rules themselves (approving or re-enabling one by hand).
