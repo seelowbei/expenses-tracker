@@ -2,6 +2,7 @@
 import { and, eq, exists, gt, lte, notExists, sql, type SQL } from "drizzle-orm";
 import { nextSingaporeMidnight } from "../lib/singapore-day";
 import type { Db } from "./client";
+import { deleteOrphanFormatRules } from "./format-rules";
 import { deletedAccounts, users } from "./schema";
 
 const active = (db: Db, subHash: string, now: Date) =>
@@ -16,7 +17,8 @@ export async function recentlyDeleted(db: Db, subHash: string, now: Date): Promi
 }
 
 /**
- * Deletes the user, whose rows in every other table cascade, and records the hash, together. Returns the refresh
+ * Deletes the user, whose rows in every other table cascade, then the format rules only they had taught, and records
+ * the hash, together. Returns the refresh
  * token the row held at that moment; null when the account was already gone, and then nothing is recorded.
  */
 export async function deleteAccount(db: Db, userId: string, subHash: string, now: Date): Promise<{ refreshTokenEnc: string | null } | null> {
@@ -28,6 +30,7 @@ export async function deleteAccount(db: Db, userId: string, subHash: string, now
       // Still there from an earlier deletion until the cron purges it.
       .onConflictDoUpdate({ target: deletedAccounts.subHash, set: { expiresAt } }),
     db.delete(users).where(eq(users.id, userId)).returning({ refreshTokenEnc: users.refreshTokenEnc }),
+    deleteOrphanFormatRules(db),
   ]);
   return deleted[0] ?? null;
 }

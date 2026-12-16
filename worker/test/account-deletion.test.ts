@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessPolicy } from "../src/auth/access-policy";
 import { decryptToken, deletedAccountHash, encryptToken, signValue } from "../src/auth/crypto";
 import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/session";
-import { aiUsage, blockedEmails, categories, deletedAccounts, ledgerEntries, receipts, recurringExpenses, sessions, usageEvents, users } from "../src/db/schema";
+import { aiUsage, blockedEmails, categories, deletedAccounts, formatRuleContributions, formatRules, ledgerEntries, receipts, recurringExpenses, sessions, usageEvents, users } from "../src/db/schema";
 import { cacheAccessToken, clearAccessTokenCache, withDrive } from "../src/drive/access";
 import type { Bindings } from "../src/env";
 import worker from "../src/index";
@@ -55,6 +55,11 @@ async function fill(userId: string, mark: string) {
     frequency: "monthly", dayOfMonth: 1, startDate: "2026-12-01", nextDueDate: "2027-01-01", createdAt: stamp, updatedAt: stamp });
   await db().insert(ledgerEntries).values({ id: crypto.randomUUID(), userId, categoryId, merchant: `Insurer ${mark}`, txnDate: "2026-12-01", currency: "SGD", totalMinor: 1, source: "recurring", recurringId: ruleId, createdAt: stamp, updatedAt: stamp });
   await db().insert(aiUsage).values({ id: crypto.randomUUID(), userId, receiptId, attempt: 1, kind: "extract", model: "m", latencyMs: 1, outcome: "ok", createdAt: stamp });
+  // A rule only this user taught (deleted with them), and one both users taught (kept for the other).
+  const ownRule = crypto.randomUUID();
+  await db().insert(formatRules).values({ id: ownRule, merchantKey: `shop ${mark}`, mimeType: "image/png", currency: "SGD", kind: "total_wrong_line", evidence: "nett total", createdAt: stamp });
+  await db().insert(formatRules).values({ id: "shared-rule", merchantKey: "kopitiam", mimeType: "image/png", currency: "SGD", kind: "total_tax_added", evidence: "", createdAt: stamp }).onConflictDoNothing();
+  await db().insert(formatRuleContributions).values([ownRule, "shared-rule"].map((ruleId) => ({ ruleId, receiptId, userId, isOwner: false, outcome: "correction" as const, createdAt: stamp })));
   await db().insert(usageEvents).values([
     { id: crypto.randomUUID(), userId, receiptId, kind: "upload", day: "2026-12-01", createdAt: stamp },
     { id: crypto.randomUUID(), userId, receiptId: null, kind: "retry", day: "2026-12-01", createdAt: stamp },
@@ -64,7 +69,7 @@ async function fill(userId: string, mark: string) {
 async function rowsPerTable(userId: string) {
   const out: Record<string, unknown[]> = {};
   for (const table of await tablesWithUserId()) {
-    out[table] = (await env.DB.prepare(`SELECT * FROM "${table}" WHERE user_id = ? ORDER BY id`).bind(userId).all()).results;
+    out[table] = (await env.DB.prepare(`SELECT * FROM "${table}" WHERE user_id = ? ORDER BY rowid`).bind(userId).all()).results;
   }
   return out;
 }
@@ -79,7 +84,7 @@ describe("DELETE /api/me: the deletion", () => {
     const othersBefore = await rowsPerTable(other.id);
     // Guards the test itself: a table added later must be filled above before its deletion can be proven.
     const before = await rowsPerTable(user.id);
-    expect(Object.keys(before)).toEqual(expect.arrayContaining(["ai_usage", "categories", "ledger_entries", "receipts", "recurring_expenses", "sessions", "usage_events"]));
+    expect(Object.keys(before)).toEqual(expect.arrayContaining(["ai_usage", "categories", "format_rule_contributions", "ledger_entries", "receipts", "recurring_expenses", "sessions", "usage_events"]));
     for (const [table, rows] of Object.entries(before)) expect(rows.length, table).toBeGreaterThan(0);
 
     const g = google();
@@ -94,6 +99,7 @@ describe("DELETE /api/me: the deletion", () => {
     for (const trace of [user.id, "leaver"]) expect(everything).not.toContain(trace);
 
     expect(await rowsPerTable(other.id)).toEqual(othersBefore);
+    expect((await db().select({ key: formatRules.merchantKey }).from(formatRules)).map((r) => r.key).sort()).toEqual(["kopitiam", "shop stayer"]);
     expect(await userRow(other.id)).toEqual(othersRow);
     expect((await makeApp().request("/api/me", { headers: { Cookie: other.cookie } })).status).toBe(200);
   });

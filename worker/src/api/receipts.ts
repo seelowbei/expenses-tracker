@@ -32,7 +32,7 @@ export function driveFileName(createdAt: string, receiptId: string, mime: Allowe
   return `${createdAt.slice(0, 10)}_${receiptId}.${EXT[mime]}`;
 }
 
-export function toReceiptDto(r: Omit<Receipt, "rawExtraction" | "userId" | "sha256" | "driveFileId" | "attempts" | "promptVersion">) {
+export function toReceiptDto(r: Omit<Receipt, "rawExtraction" | "userId" | "sha256" | "driveFileId" | "attempts" | "promptVersion" | "appliedRuleIds">) {
   let reasons: string[] | null = null;
   try {
     if (r.reviewReasons && r.reviewReasons.length <= 65536) reasons = StoredReasons.parse(JSON.parse(r.reviewReasons));
