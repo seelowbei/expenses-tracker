@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyCorrection, labelSignature, merchantKey, normaliseLabel, type SavedFields } from "../src/agent/format";
+import { applyRules, classifyCorrection, fixValue, labelSignature, merchantKey, normaliseLabel, ruleField, type CorrectionKind, type SavedFields } from "../src/agent/format";
 import type { Extraction } from "../src/agent/schema";
 
 describe("merchantKey", () => {
@@ -98,5 +98,54 @@ describe("classifyCorrection", () => {
   it("matches summary lines in the extraction's currency, not by float equality", () => {
     const cents = { ...raw, total: 0.1, tax: null, amounts_seen: [{ label: "Total", amount: 0.30000000000000004 }] };
     expect(classifyCorrection(cents, { ...same, total_minor: 30, tax_minor: null })).toEqual([{ kind: "total_wrong_line", evidence: "total" }]);
+  });
+});
+
+describe("applying rules", () => {
+  const x: Extraction = {
+    merchant: "Lantern Lane Cafe", txn_date: "2026-11-03", txn_time: null, currency: "SGD", total: 16.5, total_text: "Sub Total 16.50",
+    tax: 1.63, payment_method: null, line_items: [], category_slug: "food-dining", confidence: 1,
+    amounts_seen: [{ label: "Sub Total", amount: 16.5 }, { label: "GST 9%", amount: 1.63 }, { label: "Nett Total", amount: 19.78 }],
+  };
+  const rule = (kind: CorrectionKind, evidence = "", id: string = kind) => ({ id, kind, evidence });
+  const today = "2026-12-16";
+
+  it("maps kinds to the field they fix", () => {
+    expect(ruleField("date_day_month_swapped")).toBe("txn_date");
+    expect(ruleField("total_tax_removed")).toBe("total");
+    expect(ruleField("currency_wrong")).toBe("currency");
+    expect(ruleField("other")).toBeNull();
+  });
+
+  it("computes each kind's value from the receipt's own extraction", () => {
+    expect(fixValue(x, rule("date_day_month_swapped"), today)).toBe("2026-03-11");
+    expect(fixValue(x, rule("total_wrong_line", "nett total"), today)).toBe(19.78);
+    expect(fixValue(x, rule("total_tax_added"), today)).toBeCloseTo(18.13);
+    expect(fixValue(x, rule("total_tax_removed"), today)).toBeCloseTo(14.87);
+    expect(fixValue(x, rule("currency_wrong", "MYR"), today)).toBe("MYR");
+  });
+
+  it("gives null when the fix can't be computed or changes nothing", () => {
+    expect(fixValue({ ...x, txn_date: "2026-11-13" }, rule("date_day_month_swapped"), today)).toBeNull(); // no 13th month
+    expect(fixValue({ ...x, txn_date: "2026-12-12" }, rule("date_day_month_swapped"), today)).toBeNull(); // same date
+    expect(fixValue({ ...x, txn_date: "2026-03-02" }, rule("date_day_month_swapped"), "2026-02-01")).toBeNull(); // Feb 3: future
+    expect(fixValue(x, rule("total_wrong_line", "grand total"), today)).toBeNull();
+    expect(fixValue(x, rule("total_wrong_line", "sub total"), today)).toBeNull(); // already the total
+    expect(fixValue({ ...x, amounts_seen: [{ label: "Change", amount: -1 }] }, rule("total_wrong_line", "change"), today)).toBeNull();
+    expect(fixValue({ ...x, tax: null }, rule("total_tax_added"), today)).toBeNull();
+    expect(fixValue({ ...x, tax: 20 }, rule("total_tax_removed"), today)).toBeNull();
+    expect(fixValue(x, rule("currency_wrong", "SGD"), today)).toBeNull();
+    expect(fixValue(x, rule("other"), today)).toBeNull();
+  });
+
+  it("applies one rule per field, keeping the rest of the extraction", () => {
+    const r = applyRules(x, [rule("total_wrong_line", "nett total", "a"), rule("total_tax_added", "", "b"), rule("date_day_month_swapped", "", "c"), rule("other", "", "d")], today);
+    expect(r.applied).toEqual([{ id: "a", field: "total" }, { id: "c", field: "txn_date" }]);
+    expect(r.extraction).toEqual({ ...x, total: 19.78, txn_date: "2026-03-11" });
+  });
+
+  it("skips a rule it can't compute and tries the next one for the field", () => {
+    const r = applyRules(x, [rule("total_wrong_line", "grand total", "a"), rule("total_tax_added", "", "b")], today);
+    expect(r.applied).toEqual([{ id: "b", field: "total" }]);
   });
 });

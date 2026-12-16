@@ -95,3 +95,81 @@ export function classifyCorrection(raw: Extraction, saved: SavedFields): Correct
   }
   return out.filter((c, i) => out.findIndex((d) => d.kind === c.kind && d.evidence === c.evidence) === i);
 }
+
+// ---- Applying rules (L2c) ----
+
+/** The ledger field a correction kind fixes; `other` fixes nothing. */
+export type RuleField = "txn_date" | "total" | "currency";
+
+export function ruleField(kind: CorrectionKind): RuleField | null {
+  switch (kind) {
+    case "date_day_month_swapped": return "txn_date";
+    case "total_wrong_line": case "total_tax_added": case "total_tax_removed": return "total";
+    case "currency_wrong": return "currency";
+    case "other": return null;
+  }
+}
+
+export interface RuleRef { id: string; kind: CorrectionKind; evidence: string }
+
+const DAY_MS = 86_400_000;
+
+function isoDay(s: string): number | null {
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== s ? null : t;
+}
+
+/**
+ * The value a rule gives this receipt, computed only from its own extraction: a YYYY-MM-DD date, a total in major
+ * units, or an ISO code. null when it can't be computed (no line with the label, an invalid or out-of-range swapped
+ * date, a negative total) or when it would change nothing. `today` is YYYY-MM-DD, as for post-validation.
+ */
+export function fixValue(x: Extraction, rule: RuleRef, today: string): string | number | null {
+  switch (rule.kind) {
+    case "date_day_month_swapped": {
+      const [y, m, d] = x.txn_date.split("-");
+      const swapped = `${y}-${d}-${m}`;
+      const t = isoDay(swapped);
+      const now = isoDay(today);
+      if (t === null || now === null || swapped === x.txn_date) return null;
+      const n = new Date(now);
+      const tenYearsAgo = Date.UTC(n.getUTCFullYear() - 10, n.getUTCMonth(), n.getUTCDate());
+      return t > now + DAY_MS || t < tenYearsAgo ? null : swapped;
+    }
+    case "total_wrong_line": {
+      const line = x.amounts_seen.find((a) => normaliseLabel(a.label) === rule.evidence);
+      return line && line.amount >= 0 && minor(line.amount, x.currency) !== minor(x.total, x.currency) ? line.amount : null;
+    }
+    case "total_tax_added":
+      return x.tax !== null && x.tax > 0 ? x.total + x.tax : null;
+    case "total_tax_removed":
+      return x.tax !== null && x.tax > 0 && x.total - x.tax >= 0 ? x.total - x.tax : null;
+    case "currency_wrong":
+      return isCurrencyCode(rule.evidence) && rule.evidence !== x.currency ? rule.evidence : null;
+    case "other":
+      return null;
+  }
+}
+
+export interface AppliedRules {
+  /** The extraction with the rules' values in place; the model's own stays in raw_extraction. */
+  extraction: Extraction;
+  applied: { id: string; field: RuleField }[];
+}
+
+/** Applies at most one rule per field (the first given), each computed from the model's extraction. */
+export function applyRules(x: Extraction, rules: readonly RuleRef[], today: string): AppliedRules {
+  const fixed: Extraction = { ...x };
+  const applied: AppliedRules["applied"] = [];
+  for (const rule of rules) {
+    const field = ruleField(rule.kind);
+    if (!field || applied.some((a) => a.field === field)) continue;
+    const value = fixValue(x, rule, today);
+    if (value === null) continue;
+    if (field === "total") fixed.total = value as number;
+    else if (field === "txn_date") fixed.txn_date = value as string;
+    else fixed.currency = value as string;
+    applied.push({ id: rule.id, field });
+  }
+  return { extraction: fixed, applied };
+}
