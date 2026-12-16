@@ -12,17 +12,17 @@ const extraction: Extraction = {
   amounts_seen: [{ label: "Subtotal", amount: 12.3 }, { label: "Nett Total:", amount: 13.53 }],
 };
 
-async function entry(user: { id: string }, raw: unknown = extraction, opts: { source?: "ai" | "manual"; reviewedAt?: string | null } = {}) {
+async function entry(user: { id: string }, raw: unknown = extraction, opts: { source?: "ai" | "manual"; reviewedAt?: string | null; applied?: string[]; totalMinor?: number } = {}) {
   const id = crypto.randomUUID();
   await db().insert(receipts).values({ id, userId: user.id, mimeType: "image/jpeg", sizeBytes: 10, sha256: id, status: "needs_review",
-    rawExtraction: typeof raw === "string" ? raw : JSON.stringify(raw), createdAt: stamp });
+    rawExtraction: typeof raw === "string" ? raw : JSON.stringify(raw), appliedRuleIds: opts.applied ? JSON.stringify(opts.applied) : null, createdAt: stamp });
   await db().insert(ledgerEntries).values({ id, userId: user.id, receiptId: id, categoryId: "sys_other", merchant: "Kopitiam", txnDate: "2026-03-11",
-    currency: "SGD", totalMinor: 1230, taxMinor: 102, source: opts.source ?? "ai", reviewedAt: opts.reviewedAt ?? null, createdAt: stamp, updatedAt: stamp });
+    currency: "SGD", totalMinor: opts.totalMinor ?? 1230, taxMinor: 102, source: opts.source ?? "ai", reviewedAt: opts.reviewedAt ?? null, createdAt: stamp, updatedAt: stamp });
   return id;
 }
 
-async function setup(env: { OWNER_EMAIL?: string } = {}) {
-  const user = await seedUser();
+async function setup(env: { OWNER_EMAIL?: string } = {}, email = "alice@example.com") {
+  const user = await seedUser({ email });
   const request = requestWithEnv(makeApp().app, env);
   const patch = async (id: string, body: Record<string, unknown>) => {
     const current = await db().select({ updatedAt: ledgerEntries.updatedAt }).from(ledgerEntries).where(eq(ledgerEntries.id, id)).get();
@@ -96,5 +96,53 @@ describe("learning from the first review", () => {
     const noKey = await entry(user, { ...extraction, merchant: "#12 3456" });
     for (const id of [manual, partial, unreadable, noKey]) expect((await patch(id, { total_minor: 1353 })).status).toBe(200);
     expect(await rules()).toEqual([]);
+  });
+
+});
+
+describe("judging the rules applied to a receipt (L2c)", () => {
+  const nett = async () => {
+    await db().insert(formatRules).values({ id: "nett", merchantKey: "kopitiam", mimeType: "image/jpeg", currency: "SGD", kind: "total_wrong_line", evidence: "nett total", createdAt: stamp });
+  };
+  const outcomes = async (ruleId: string) => (await db().select().from(formatRuleContributions)).filter((c) => c.ruleId === ruleId).map((c) => c.outcome).sort();
+  const disabled = async () => (await db().select().from(formatRules).where(eq(formatRules.id, "nett")).get())?.disabledAt ?? null;
+
+  it("confirms a kept fix without counting it again as a correction", async () => {
+    const { user, patch } = await setup();
+    await nett();
+    const id = await entry(user, extraction, { applied: ["nett"], totalMinor: 1353 });
+    expect((await patch(id, { confirm_review: true })).status).toBe(200);
+    expect(await outcomes("nett")).toEqual(["confirmed"]);
+    expect((await rules()).map((r) => r.id)).toEqual(["nett"]);
+  });
+
+  it("rejects a changed fix, and still learns what the user saved instead", async () => {
+    const { user, patch } = await setup();
+    await nett();
+    const back = await entry(user, extraction, { applied: ["nett"], totalMinor: 1353 });
+    await patch(back, { total_minor: 1230 }); // back to the model's value: nothing else to learn
+    const other = await entry(user, extraction, { applied: ["nett"], totalMinor: 1353 });
+    await patch(other, { total_minor: 1332 }); // the extracted total plus tax
+    expect(await outcomes("nett")).toEqual(["rejected", "rejected"]);
+    expect((await rules()).map((r) => r.kind)).toEqual(["total_tax_added", "total_wrong_line"]);
+  });
+
+  it("disables a rule for everyone after 2 rejections by the owner, or 2 each by 2 users, but not by 1 user", async () => {
+    await nett();
+    const bob = await setup({}, "bob@example.com");
+    for (let i = 0; i < 2; i++) await bob.patch(await entry(bob.user, extraction, { applied: ["nett"], totalMinor: 1353 }), { total_minor: 1230 });
+    expect(await disabled()).toBeNull();
+    const carol = await setup({}, "carol@example.com");
+    for (let i = 0; i < 2; i++) await carol.patch(await entry(carol.user, extraction, { applied: ["nett"], totalMinor: 1353 }), { total_minor: 1230 });
+    expect(await disabled()).not.toBeNull();
+  });
+
+  it("disables a rule after the owner rejects it twice", async () => {
+    await nett();
+    const owner = await setup({ OWNER_EMAIL: "alice@example.com" });
+    await owner.patch(await entry(owner.user, extraction, { applied: ["nett"], totalMinor: 1353 }), { total_minor: 1230 });
+    expect(await disabled()).toBeNull();
+    await owner.patch(await entry(owner.user, extraction, { applied: ["nett"], totalMinor: 1353 }), { total_minor: 1230 });
+    expect(await disabled()).not.toBeNull();
   });
 });

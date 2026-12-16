@@ -528,16 +528,18 @@ ALTER TABLE receipts ADD COLUMN applied_rule_ids TEXT;   -- L2b; JSON array, NUL
   - at least 2 distinct users (`FORMAT_RULE_MIN_USERS`) have a `correction` or `confirmed` contribution;
   - every contribution is the owner's and there are at least 2 `correction` or `confirmed` contributions, on different receipts. The quorum protects users from each other; the owner's own corrections need no second opinion. A rule the owner started falls under the 2-user quorum as soon as another user contributes;
   - the operator has set `approved_at`.
+
+  Unless the operator approved it, a rule is not shared while users disagree: another rule for the same format and field has at least as many users with `correction` or `confirmed` contributions. This is worked out when the rules are read, so it ends by itself once one side has more users, and it never stops a personal rule.
 - **Personal, for user U:** not disabled, and U has at least 2 `correction` or `confirmed` contributions on different receipts (`FORMAT_RULE_MIN_OWN`). It applies only to U's receipts, so it needs no other user's agreement.
 - **Turned off for one user:** when U has 2 `rejected` contributions (`FORMAT_RULE_MAX_REJECTIONS`), the rule no longer applies to U's receipts, shared or not. It still applies to other users.
-- **Disabled for everyone** (`disabled_at` set): when users disagree, meaning another rule for the same format and field has at least as many contributing users; or when 2 distinct users have each turned it off for themselves; or when the owner has. One user's rejections therefore never remove a rule from other users. Re-enabling is by hand.
+- **Disabled for everyone** (`disabled_at` set, personal use included): when 2 distinct users have each turned it off for themselves, or when the owner has. It is set in the batch that records the rejection. One user's rejections therefore never remove a rule from other users. Re-enabling is by hand.
 - **Choosing one rule per field:** a user's personal rule wins over a different shared rule for the same format and field, so a user whose receipts differ keeps their own fix. Otherwise the shared rule with the most contributing users wins.
 - Rules with no contributions left are deleted in the account deletion batch, the only way contributions disappear (they cascade with the receipt and the account), so a merchant key goes with its last contributor.
 
 **L2c: applying.**
 
 - In the queue consumer, after post-validation and before the ledger insert, read the rules that apply (never kind `other`) to this user for the receipt's format, shared or personal (one indexed D1 read with the contribution counts).
-- For each rule, compute the fix from the table above using only this receipt's extraction. Skip it if it cannot be computed (no line with that label, an invalid swapped date) or would make the total negative. At most one rule per field.
+- For each rule, compute the fix from the table above using only this receipt's extraction. Skip it if it cannot be computed (no line with that label, an invalid or out-of-range swapped date, no tax), would make the total negative or would change nothing. At most one rule per field. If the read fails, the receipt is saved as the model read it and the error code is logged.
 - Each applied rule sets the entry's value, adds the review reason `format_rule_applied` and adds its ID to `receipts.applied_rule_ids`. The receipt always goes to `needs_review`: a rule never changes a value without the user seeing it.
 - `raw_extraction` stays the model's output, so L1 keeps measuring the model.
 - **Judging applied rules.** On the first reviewed save (as in L2b), each applied rule's field is judged against the rule's fix instead of being classified, so a kept fix is not counted twice. The fix is not stored: it is computed again from `raw_extraction` and the rule, which gives the same value. If the saved field equals the fix, add `confirmed`; otherwise add `rejected`, and classify the user's own value as usual (it may teach a different rule).
