@@ -96,6 +96,7 @@ Run typecheck and the relevant tests before calling a change done.
 ## Conventions
 
 - TypeScript strict. No `any` without a comment explaining why.
+- Keep comments to a minimum. Write one only for a reason the code cannot show: a concurrency or batch guarantee, a platform limit, a security rule, a spec constraint. Don't restate what the code, a name or a type already says, and don't add file headers, section dividers, step numbers or milestone tags (`M3`, `L2c`). Prefer a clearer name over a comment.
 - Validate every request body and every LLM response with Zod; share schemas between API and agent.
 - Use Drizzle for queries; raw SQL only in migrations or where Drizzle can't express it.
 - Keep pure logic (minor-unit conversion, post-validation, crypto helpers, prompt rendering) in small modules with unit tests.
