@@ -1,7 +1,8 @@
 // Drizzle schema for D1. Mirrors "Data model (D1)" in the technical spec; keep them in sync.
 // Migrations are generated from this file (`pnpm db:generate`) and must stay additive.
 import { sql } from "drizzle-orm";
-import { check, index, integer, real, sqliteTable, text, unique, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { CORRECTION_KINDS } from "../agent/format";
+import { check, index, integer, primaryKey, real, sqliteTable, text, unique, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
@@ -62,6 +63,7 @@ export const receipts = sqliteTable(
     retryAfter: text("retry_after"),
     reviewReasons: text("review_reasons"), // JSON array of ReviewReason, set with needs_review (M3)
     promptVersion: text("prompt_version"), // PROMPT_VERSION of the extraction in raw_extraction (L2a)
+    appliedRuleIds: text("applied_rule_ids"), // JSON array of format rule IDs applied to this receipt (L2c); NULL if none
     createdAt: text("created_at").notNull(),
   },
   (t) => [unique().on(t.userId, t.sha256), index("idx_receipts_user_status").on(t.userId, t.status)],
@@ -204,6 +206,49 @@ export const blockedEmails = sqliteTable(
     createdAt: text("created_at").notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`),
   },
   (t) => [check("blocked_emails_normalized", sql`${t.email} <> '' AND ${t.email} = lower(trim(${t.email}))`)],
+);
+
+/**
+ * Format rules (spec, "Learning from corrections", L2): a correction kind seen on receipts of one format, shared by
+ * all users. Holds no receipt content beyond the merchant key and a normalised label or ISO code. Whether a rule
+ * applies is worked out from its contributions when it is read; `approved_at` and `disabled_at` are set by hand
+ * or by the rules in the spec.
+ */
+export const formatRules = sqliteTable(
+  "format_rules",
+  {
+    id: text("id").primaryKey(),
+    merchantKey: text("merchant_key").notNull(),
+    mimeType: text("mime_type").notNull(),
+    currency: text("currency").notNull(),
+    kind: text("kind", { enum: CORRECTION_KINDS }).notNull(),
+    evidence: text("evidence").notNull(), // normalised label or ISO code; '' for kinds without evidence (NULLs would not be unique)
+    approvedAt: text("approved_at"), // set by the operator by hand
+    disabledAt: text("disabled_at"), // set when users disagree or reject the fix
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [unique("format_rules_format_kind").on(t.merchantKey, t.mimeType, t.currency, t.kind, t.evidence)],
+);
+
+export const FORMAT_RULE_OUTCOMES = ["correction", "confirmed", "rejected"] as const;
+
+/** One row per receipt and rule: who taught, confirmed or rejected it. Cascades with the receipt and the account. */
+export const formatRuleContributions = sqliteTable(
+  "format_rule_contributions",
+  {
+    ruleId: text("rule_id").notNull().references(() => formatRules.id, { onDelete: "cascade" }),
+    receiptId: text("receipt_id").notNull().references(() => receipts.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    isOwner: integer("is_owner", { mode: "boolean" }).notNull(), // the user was the owner when this was written
+    outcome: text("outcome", { enum: FORMAT_RULE_OUTCOMES }).notNull(),
+    labelSignature: text("label_signature"), // this receipt's label signature; NULL if amounts_seen was empty
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ruleId, t.receiptId] }),
+    index("idx_format_rule_contributions_user").on(t.userId),
+    index("idx_format_rule_contributions_receipt").on(t.receiptId),
+  ],
 );
 
 export type User = typeof users.$inferSelect;

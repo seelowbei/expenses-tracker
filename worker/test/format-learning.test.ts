@@ -1,0 +1,100 @@
+// L2b: the first reviewed save of an AI entry teaches format rules (spec, "Learning from corrections").
+import { eq } from "drizzle-orm";
+import { describe, expect, it } from "vitest";
+import type { Extraction } from "../src/agent/schema";
+import { formatRuleContributions, formatRules, ledgerEntries, receipts } from "../src/db/schema";
+import { db, makeApp, ORIGIN, requestWithEnv, seedUser } from "./helpers";
+
+const stamp = "2026-12-16T00:00:00.000Z";
+const extraction: Extraction = {
+  merchant: "Kopitiam (Bedok)", txn_date: "2026-03-11", txn_time: null, currency: "SGD", total: 12.3, total_text: "Subtotal 12.30",
+  tax: 1.02, payment_method: null, line_items: [], category_slug: "food-dining", confidence: 0.9,
+  amounts_seen: [{ label: "Subtotal", amount: 12.3 }, { label: "Nett Total:", amount: 13.53 }],
+};
+
+async function entry(user: { id: string }, raw: unknown = extraction, opts: { source?: "ai" | "manual"; reviewedAt?: string | null } = {}) {
+  const id = crypto.randomUUID();
+  await db().insert(receipts).values({ id, userId: user.id, mimeType: "image/jpeg", sizeBytes: 10, sha256: id, status: "needs_review",
+    rawExtraction: typeof raw === "string" ? raw : JSON.stringify(raw), createdAt: stamp });
+  await db().insert(ledgerEntries).values({ id, userId: user.id, receiptId: id, categoryId: "sys_other", merchant: "Kopitiam", txnDate: "2026-03-11",
+    currency: "SGD", totalMinor: 1230, taxMinor: 102, source: opts.source ?? "ai", reviewedAt: opts.reviewedAt ?? null, createdAt: stamp, updatedAt: stamp });
+  return id;
+}
+
+async function setup(env: { OWNER_EMAIL?: string } = {}) {
+  const user = await seedUser();
+  const request = requestWithEnv(makeApp().app, env);
+  const patch = async (id: string, body: Record<string, unknown>) => {
+    const current = await db().select({ updatedAt: ledgerEntries.updatedAt }).from(ledgerEntries).where(eq(ledgerEntries.id, id)).get();
+    return request(`/api/ledger/${id}`, { method: "PATCH", headers: { Cookie: user.cookie, Origin: ORIGIN, "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_updated_at: current!.updatedAt, ...body }) });
+  };
+  return { user, patch };
+}
+
+const rules = () => db().select().from(formatRules).orderBy(formatRules.kind);
+const contributions = () => db().select().from(formatRuleContributions).orderBy(formatRuleContributions.createdAt);
+
+describe("learning from the first review", () => {
+  it("records a total taken from another line as a rule for the receipt's format", async () => {
+    const { user, patch } = await setup();
+    const id = await entry(user);
+    expect((await patch(id, { total_minor: 1353 })).status).toBe(200);
+    expect(await rules()).toEqual([expect.objectContaining({ merchantKey: "kopitiam", mimeType: "image/jpeg", currency: "SGD",
+      kind: "total_wrong_line", evidence: "nett total", approvedAt: null, disabledAt: null })]);
+    const [c] = await contributions();
+    expect(c).toMatchObject({ receiptId: id, userId: user.id, isOwner: false, outcome: "correction", labelSignature: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  });
+
+  it("marks the owner's contributions", async () => {
+    const { user, patch } = await setup({ OWNER_EMAIL: "alice@example.com" });
+    const id = await entry(user);
+    await patch(id, { txn_date: "2026-11-03" });
+    expect(await contributions()).toEqual([expect.objectContaining({ isOwner: true })]);
+    expect((await rules()).map((r) => r.kind)).toEqual(["date_day_month_swapped"]);
+  });
+
+  it("adds one contribution per receipt to the same rule, and records several corrections at once", async () => {
+    const { user, patch } = await setup();
+    const [a, b] = [await entry(user), await entry(user)];
+    await patch(a, { total_minor: 1353 });
+    await patch(b, { total_minor: 1353, txn_date: "2026-11-03" });
+    expect((await rules()).map((r) => r.kind)).toEqual(["date_day_month_swapped", "total_wrong_line"]);
+    const perRule = new Map<string, number>();
+    for (const c of await contributions()) perRule.set(c.ruleId, (perRule.get(c.ruleId) ?? 0) + 1);
+    expect([...perRule.values()].sort()).toEqual([1, 2]);
+  });
+
+  it("learns only on the first review, and not from a confirmation without changes", async () => {
+    const { user, patch } = await setup();
+    const confirmed = await entry(user);
+    expect((await patch(confirmed, { confirm_review: true })).status).toBe(200);
+    expect((await patch(confirmed, { total_minor: 1353 })).status).toBe(200); // already reviewed: an ordinary edit
+    const reviewed = await entry(user, extraction, { reviewedAt: stamp });
+    expect((await patch(reviewed, { total_minor: 1353 })).status).toBe(200);
+    expect(await rules()).toEqual([]);
+  });
+
+  it("counts unclassified corrections as other, which is stored but is not a fix", async () => {
+    const { user, patch } = await setup();
+    await patch(await entry(user), { total_minor: 999 });
+    expect(await rules()).toEqual([expect.objectContaining({ kind: "other", evidence: "" })]);
+  });
+
+  it("still learns date, tax and currency corrections from extractions stored before amounts_seen", async () => {
+    const { user, patch } = await setup();
+    const { amounts_seen: _a, ...old } = extraction;
+    await patch(await entry(user, old), { currency: "MYR", confirm_currency: true, total_minor: 1230, tax_minor: 102, line_items: [] });
+    expect(await rules()).toEqual([expect.objectContaining({ kind: "currency_wrong", evidence: "MYR", currency: "SGD" })]);
+  });
+
+  it("teaches nothing from a manual entry, a partial or unreadable extraction, or a merchant with no key", async () => {
+    const { user, patch } = await setup();
+    const manual = await entry(user, extraction, { source: "manual" });
+    const partial = await entry(user, { merchant: "Kopitiam", total: 12.3 });
+    const unreadable = await entry(user, "{not json");
+    const noKey = await entry(user, { ...extraction, merchant: "#12 3456" });
+    for (const id of [manual, partial, unreadable, noKey]) expect((await patch(id, { total_minor: 1353 })).status).toBe(200);
+    expect(await rules()).toEqual([]);
+  });
+});
