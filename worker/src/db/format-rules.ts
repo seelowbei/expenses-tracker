@@ -6,6 +6,7 @@ import {
   type CorrectionKind, type RuleRef, type RuleStats, type SavedFields,
 } from "../agent/format";
 import { isCurrencyCode, toMinor } from "../agent/money";
+import type { RuleChange } from "../contracts/ledger";
 import { Extraction } from "../agent/schema";
 import type { Db } from "./client";
 import { formatRuleContributions, formatRules, type Receipt } from "./schema";
@@ -131,6 +132,23 @@ export async function learnFromReview(db: Db, lesson: ReviewLesson): Promise<Rev
   const [first, ...rest] = statements;
   if (first) await db.batch([first, ...rest]);
   return outcome;
+}
+
+/**
+ * L2c: the fields the applied rules changed, each with the model's own reading (minor units for the total). A rule
+ * deleted since, or an unreadable extraction, shows no change; the entry's values are unaffected.
+ */
+export async function ruleChanges(db: Db, rawExtraction: string | null, storedIds: string | null): Promise<RuleChange[]> {
+  const ids = appliedRuleIds(storedIds);
+  const raw = ids.length ? storedExtraction(rawExtraction) : null;
+  if (!raw) return [];
+  const rules = await db.select({ kind: formatRules.kind }).from(formatRules).where(inArray(formatRules.id, ids));
+  const fields = new Set(rules.map((r) => ruleField(r.kind)));
+  const out: RuleChange[] = [];
+  if (fields.has("txn_date")) out.push({ field: "txn_date", extracted: raw.txn_date });
+  if (fields.has("currency")) out.push({ field: "currency", extracted: raw.currency });
+  if (fields.has("total") && isCurrencyCode(raw.currency)) out.push({ field: "total", extracted: toMinor(raw.total, raw.currency) });
+  return out;
 }
 
 export interface ReceiptFormat { merchantKey: string; mimeType: string; currency: string }

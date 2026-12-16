@@ -7,7 +7,7 @@ import { ApiError, createCategory, createLedgerEntry, deleteLedgerEntry, getLedg
 import { clearSession } from "../query-client";
 import { isServiceBusy } from "../service-busy";
 import { CategoryCreate } from "./CategoryCreate";
-import { EntryFields, editorButton } from "./EntryFields";
+import { EntryFields, editorButton, type FieldNotes } from "./EntryFields";
 import { entryForm, formPatch, formCreate, type FormErrors } from "./form";
 import { syncRemovedEntry, syncReviewedEntry } from "./review-cache";
 import { ReceiptPreview } from "./ReceiptPreview";
@@ -53,6 +53,11 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
   const driveLink = base?.drive_link ?? review?.receipt.driveLink ?? null;
   const reasons = base?.review_reasons ?? review?.receipt.reviewReasons;
   const pending = (base?.receipt_status ?? review?.receipt.status) === "needs_review";
+  // Fields a known fix for this receipt format changed: marked until the review is saved.
+  const changes = pending ? base?.rule_changes ?? [] : [];
+  const extractedCurrency = changes.find((c) => c.field === "currency")?.extracted as string | undefined;
+  const notes: FieldNotes = Object.fromEntries(changes.map((c) => [c.field,
+    c.field === "total" ? formatMoney(c.extracted, extractedCurrency ?? base?.currency ?? "") : c.extracted]));
   // Entries typed by hand or posted by a recurring rule have no receipt to show.
   const hasReceipt = receiptId !== null;
   const creatingManual = !!manual && !base;
@@ -252,6 +257,7 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
           </div>
           {!!reasons?.length && <details open={pending} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
             <summary className="cursor-pointer py-1 font-medium">{pending ? "What to check" : "Original extraction warnings"}</summary>
+            {changes.length > 0 && <p className="pt-2">A known fix for this receipt format changed the fields marked below. Check them against the receipt.</p>}
             <p className="pb-1 pt-2">{reasons.map((r) => r.replaceAll("_", " ")).join(", ")}. Retained as history after review.</p>
           </details>}
           {message && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{message}</p>}
@@ -276,7 +282,7 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
           {categories.isError && <p role="alert" className="text-sm">Couldn't load categories. <button type="button" className="underline" onClick={() => void categories.refetch()}>Retry categories</button></p>}
           <fieldset disabled={busy || confirmDelete || categories.isPending || categories.isError} className="space-y-4">
             <legend className="sr-only">Expense fields</legend>
-            <EntryFields form={form} errors={errors} categories={categories.data ?? []}
+            <EntryFields form={form} errors={errors} categories={categories.data ?? []} notes={notes}
               categoryAction={<CategoryCreate onCreate={addCategory} onSessionExpired={(error) => clearSession(qc, error)} />} setForm={(next) => {
               if (next.currency !== form.currency) setCurrencyConfirmed(false);
               setForm(next);

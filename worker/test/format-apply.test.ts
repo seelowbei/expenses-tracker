@@ -5,7 +5,7 @@ import type { AiClient } from "../src/agent/extract";
 import { formatRuleContributions, formatRules, ledgerEntries, receipts } from "../src/db/schema";
 import { cacheAccessToken } from "../src/drive/access";
 import { processReceipt } from "../src/pipeline/process";
-import { bindings, db, downloadUrl, fakeGoogle, seedUser } from "./helpers";
+import { bindings, db, downloadUrl, fakeGoogle, makeApp, requestWithEnv, seedUser } from "./helpers";
 
 const NOW = new Date("2026-12-16T10:00:00.000Z");
 const stamp = NOW.toISOString();
@@ -81,5 +81,23 @@ describe("applying format rules", () => {
     const { row, entry } = await process(me.id, reply({ amounts_seen: [{ label: "Total", amount: 12 }] }));
     expect(entry.totalMinor).toBe(1200);
     expect(row.appliedRuleIds).toBeNull();
+  });
+
+  it("shows the changed fields with the model's reading in the entry detail", async () => {
+    const me = await seedUser();
+    await rule("total", "total_wrong_line", "nett total", [{ userId: me.id }, { userId: me.id }]);
+    await rule("date", "date_day_month_swapped", "", [{ userId: me.id }, { userId: me.id }]);
+    const { entry } = await process(me.id);
+    const res = await requestWithEnv(makeApp().app, {})(`/api/ledger/${entry.id}`, { headers: { Cookie: me.cookie } });
+    const body = await res.json<{ entry: { rule_changes: unknown; review_reasons: string[] } }>();
+    expect(body.entry.rule_changes).toEqual([{ field: "txn_date", extracted: "2026-10-07" }, { field: "total", extracted: 1200 }]);
+    expect(body.entry.review_reasons).toContain("format_rule_applied");
+  });
+
+  it("shows no changes for an entry no rule touched", async () => {
+    const me = await seedUser();
+    const { entry } = await process(me.id);
+    const res = await requestWithEnv(makeApp().app, {})(`/api/ledger/${entry.id}`, { headers: { Cookie: me.cookie } });
+    expect((await res.json<{ entry: { rule_changes: unknown } }>()).entry.rule_changes).toEqual([]);
   });
 });

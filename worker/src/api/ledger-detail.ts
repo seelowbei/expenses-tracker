@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import type { AppEnv } from "../app-env";
 import { StoredLineItems, StoredReasons, type LedgerDetail } from "../contracts/ledger";
+import { ruleChanges } from "../db/format-rules";
 import { readLedgerDetail } from "../db/ledger";
 
 export async function ledgerDetailResponse(c: Context<AppEnv>, id: string, status: 200 | 201 = 200) {
@@ -9,7 +10,7 @@ export async function ledgerDetailResponse(c: Context<AppEnv>, id: string, statu
   if (!Number.isSafeInteger(row.total_minor) || (row.tax_minor !== null && !Number.isSafeInteger(row.tax_minor))) {
     return c.json({ error: "amount_out_of_range" }, 422);
   }
-  const { line_items_json, review_reasons_json, ...fields } = row;
+  const { line_items_json, review_reasons_json, raw_extraction_json, applied_rule_ids_json, ...fields } = row;
   let reasons: string[] | null = null;
   try {
     if (review_reasons_json && review_reasons_json.length <= 65536) reasons = StoredReasons.parse(JSON.parse(review_reasons_json));
@@ -19,6 +20,7 @@ export async function ledgerDetailResponse(c: Context<AppEnv>, id: string, statu
       ...fields,
       line_items: StoredLineItems.parse(line_items_json === null ? null : JSON.parse(line_items_json)),
       review_reasons: reasons,
+      rule_changes: await ruleChanges(c.var.db, raw_extraction_json, applied_rule_ids_json),
     };
     return c.json({ entry }, status);
   } catch {

@@ -9,17 +9,21 @@ export const editorControl = "field w-full min-w-0";
 export const editorButton = "btn";
 const signed = (amount: string) => amount.startsWith("-") ? amount : `+${amount}`;
 
-export function EntryFields({ form, setForm, errors, categories, categoryAction }: {
-  form: EntryForm; setForm: (form: EntryForm) => void; errors: FormErrors; categories: CategoryDto[]; categoryAction: ReactNode;
+/** Fields a format rule changed, each with what the model read on the receipt (L2c). */
+export type FieldNotes = Partial<Record<"txn_date" | "total" | "currency", string>>;
+
+export function EntryFields({ form, setForm, errors, categories, categoryAction, notes = {} }: {
+  form: EntryForm; setForm: (form: EntryForm) => void; errors: FormErrors; categories: CategoryDto[]; categoryAction: ReactNode; notes?: FieldNotes;
 }) {
   const check = lineItemsCheck(form);
   const setItem = (i: number, change: Partial<EntryForm["line_items"][number]>) => setForm({ ...form, line_items: form.line_items.map((v, n) => n === i ? { ...v, ...change } : v) });
   const a11y = (field: string) => ({ id: `edit-${field}`, "aria-invalid": !!errors[field], "aria-describedby": errors[field] ? `error-${field}` : undefined });
   const error = (field: string) => errors[field] && <span id={`error-${field}`} className="block text-sm text-red-700 dark:text-red-300">{errors[field]}</span>;
+  const note = (field: keyof FieldNotes) => notes[field] !== undefined && <span className="block text-sm text-amber-800 dark:text-amber-300">Changed by a known fix. Receipt reading: {notes[field]}</span>;
   const input = (field: Exclude<keyof EntryForm, "line_items">, label: string, type = "text", maxLength?: number) => (
     <label className="block min-w-0 space-y-1 text-sm">{label}
       <input {...a11y(field)} className={editorControl} type={type} maxLength={maxLength} inputMode={field === "total" || field === "tax" ? "decimal" : undefined}
-        value={form[field]} onChange={(e) => setForm({ ...form, [field]: e.target.value })} />{error(field)}
+        value={form[field]} onChange={(e) => setForm({ ...form, [field]: e.target.value })} />{error(field)}{(field === "txn_date" || field === "total") && note(field)}
     </label>
   );
   return <div className="space-y-4">
@@ -35,7 +39,10 @@ export function EntryFields({ form, setForm, errors, categories, categoryAction 
         </label>
         {categoryAction}
       </div>
-      <CurrencySelect value={form.currency} onChange={(currency) => setForm({ ...form, currency })} className={editorControl} error={errors.currency} />
+      <div className="min-w-0 space-y-1">
+        <CurrencySelect value={form.currency} onChange={(currency) => setForm({ ...form, currency })} className={editorControl} error={errors.currency} />
+        {note("currency")}
+      </div>
     </div>
     <div className="grid gap-4 sm:grid-cols-2">{input("total", `Total (${form.currency})`)}{input("tax", `Tax (${form.currency}, optional)`)}</div>
     <label className="block space-y-1 text-sm">Payment method (optional)

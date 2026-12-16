@@ -43,7 +43,13 @@ export interface LedgerDetail extends LedgerSummary {
   updated_at: string;
   reviewed_at: string | null;
   review_reasons: string[] | null;
+  /** Fields a format rule changed, with the model's own reading in stored form (L2c). Empty when none. */
+  rule_changes: RuleChange[];
 }
+export type RuleChange =
+  | { field: "txn_date"; extracted: string }
+  | { field: "currency"; extracted: string }
+  | { field: "total"; extracted: number };
 
 export const StoredLineItems = z.array(z.object({ description: z.string(), amount_minor: z.number().int().safe() })).max(50).nullable();
 export const StoredReasons = z.array(z.string()).nullable();
