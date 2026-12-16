@@ -1,4 +1,3 @@
-// DELETE /api/me (spec, "Account deletion"). The D1 deletion is what counts: nothing after it can undo it.
 import type { AppDeps } from "../app-env";
 import type { Db } from "../db/client";
 import { deleteAccount } from "../db/deleted-accounts";

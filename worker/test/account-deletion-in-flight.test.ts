@@ -1,5 +1,3 @@
-// Deleting the account while an upload, a retry or an extraction is running (spec, "Account deletion"), at each
-// await that matters. Nothing may be left behind, and the work in flight must end cleanly.
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { accessPolicy } from "../src/auth/access-policy";
@@ -25,7 +23,6 @@ const BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const JPEG = () => new File([BYTES], "r.jpg");
 const invalidGrant = () => json({ error: "invalid_grant" }, 400);
 
-/** A user, another user whose data must not change, and `remove`: deletes the first, once, as another tab would. */
 async function setup() {
   const user = await seedUser({ email: "leaver@example.com" });
   const other = await seedUser({ email: "stayer@example.com" });
@@ -41,7 +38,6 @@ async function setup() {
   };
   let status: number | undefined;
   const remove = async () => { status ??= await deleteAccountAs(user.cookie); };
-  /** The account really was deleted on the way, and nothing of it is left, in D1 or in the token cache. */
   const expectGone = async () => {
     expect(status).toBe(200);
     await othersOnly();
@@ -66,7 +62,6 @@ async function expectAccountDeleted(res: Response) {
   expect(setCookies(res).get(SESSION_COOKIE)).toMatch(/Max-Age=0/);
 }
 
-/** Calls `hook` just before queue.send, or just after it has accepted the message. */
 function hookedQueue(when: "before" | "after", hook: () => Promise<void>) {
   const { queue, sent, state } = fakeQueue();
   const send = async (m: ReceiptMessage) => {
@@ -224,7 +219,7 @@ async function consume(message: ReceiptMessage, opts: {
   };
   let action = "none";
   const msg = { body: message, attempts: opts.delivery ?? 1, ack: () => { action = "ack"; }, retry: () => { action = "retry"; } };
-  const batch = { messages: [msg] } as unknown as MessageBatch<ReceiptMessage>; // handleQueue uses nothing else
+  const batch = { messages: [msg] } as unknown as MessageBatch<ReceiptMessage>;
   await handleQueue(batch, bindings(opts.DB ? { DB: opts.DB } : {}), { app: { fetch: opts.google.fetch }, ai });
   return { action, aiCalls };
 }

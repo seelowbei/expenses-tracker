@@ -11,7 +11,6 @@ export type Bindings = Omit<Env, "DRIVE_FOLDER_NAME" | keyof BetaBindings | keyo
   RECEIPT_QUEUE: Queue<ReceiptMessage>;
   APP_ORIGIN: string;
   DEFAULT_CURRENCY: string;
-  /** Name for newly created Drive folders, so each environment's folder is distinguishable. Defaults to FOLDER_NAME. */
   DRIVE_FOLDER_NAME?: string;
   /** "true" only in local wrangler vars. Never set by infrastructure/services. */
   DEV_ROUTES?: string;

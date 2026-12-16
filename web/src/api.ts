@@ -1,5 +1,4 @@
 import type { ReviewCreate, ReviewDetail, ReceiptPage } from "../../worker/src/contracts/review";
-// Typed calls to the Worker API. Same origin, so the session cookie and Origin header come for free.
 import { ApiError } from "./api-error";
 import { send } from "./request";
 import { nullIfSignedOut } from "./session-notice";
@@ -33,7 +32,6 @@ export interface Receipt {
   sizeBytes: number;
   driveLink: string | null;
   error: string | null;
-  /** Set while parked (AI quota or queue unavailable); the daily cron sends it again after this time. */
   retryAfter: string | null;
   reviewReasons: string[] | null;
   createdAt: string;
@@ -48,7 +46,6 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 /** null when signed out. Any other 401 (e.g. account_blocked) is thrown, so its reason reaches the user. */
 export const getMe = () => nullIfSignedOut(call<Me>("/api/me"));
 
-/** Public: the hosted privacy policy and terms, and the version accepted with them. */
 export const getLegal = (signal?: AbortSignal) => call<LegalDto>("/api/legal", { signal });
 
 export const listReceipts = (signal?: AbortSignal) => call<ReceiptPage>("/api/receipts", { signal }).then((r) => r.receipts);
@@ -68,14 +65,12 @@ export function listLedger(filters: LedgerFilters, cursor?: string, signal?: Abo
   return call<LedgerPage>(`/api/ledger?${query}`, { signal });
 }
 
-/** Daily and payment-method totals for the whole filtered range (not paginated). */
 export function getLedgerInsights(filters: LedgerFilters, signal?: AbortSignal) {
   const query = new URLSearchParams({ from: filters.from, to: filters.to });
   if (filters.category) query.set("category", filters.category);
   return call<LedgerInsights>(`/api/ledger/insights?${query}`, { signal });
 }
 
-/** Fetches the CSV for the whole filtered range (not just the loaded page) and returns it with its server-chosen file name. */
 export async function exportLedgerCsv(filters: LedgerFilters): Promise<{ blob: Blob; filename: string }> {
   const query = new URLSearchParams({ from: filters.from, to: filters.to });
   if (filters.category) query.set("category", filters.category);
@@ -135,7 +130,6 @@ export const listReviewReceipts = (cursor?: string, signal?: AbortSignal) => {
 const json = (method: string, body: unknown, signal?: AbortSignal): RequestInit =>
   ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
 
-/** An expense with no receipt, typed by hand. */
 export const createLedgerEntry = (body: ReviewCreate, signal?: AbortSignal) =>
   call<{ entry: LedgerDetail }>("/api/ledger", json("POST", body, signal)).then((r) => r.entry);
 

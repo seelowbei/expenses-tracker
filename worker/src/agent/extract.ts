@@ -13,24 +13,20 @@ import {
 } from "./usage";
 import { postValidate, type LedgerDraft, type ReviewReason } from "./validate";
 
-// Chosen over Llama 3.2 11B Vision on the Nov 20, 2026 eval (spec, "Extraction agent").
 export const VISION_MODEL = "@cf/google/gemma-4-26b-a4b-it";
-/** The previous model, kept as an eval comparison (`--model`). */
 export const LLAMA_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
-const MAX_TOKENS = 1024; // up to 50 line items
+const MAX_TOKENS = 1024;
 // Per-model extra input. Gemma 4 reasons by default and would spend MAX_TOKENS thinking, leaving no answer.
 const MODEL_INPUT: Record<string, Record<string, unknown>> = {
   [VISION_MODEL]: { chat_template_kwargs: { enable_thinking: false } },
 };
 
-/** Workers AI replies in `response`, or OpenAI-style in `choices[0].message.content` (newer models). */
 function replyText(out: unknown): unknown {
   const o = out as { response?: unknown; choices?: { message?: { content?: unknown } }[] } | null;
   return o?.response ?? o?.choices?.[0]?.message?.content ?? "";
 }
 const MAX_MARKDOWN_CHARS = 20_000;
 
-/** Minimal slice of the Workers AI binding, so tests can pass a fake. */
 export interface AiClient {
   run(model: string, input: Record<string, unknown>): Promise<unknown>;
   toMarkdown(doc: { name: string; blob: Blob }): Promise<{ format: string; data?: string; error?: string; tokens?: number }>;
@@ -48,25 +44,21 @@ export type ReceiptInput =
   | { kind: "image"; mimeType: "image/jpeg" | "image/png"; bytes: Uint8Array }
   | { kind: "pdf"; bytes: Uint8Array };
 
-/** How the image reaches the model: a base64 data URL content part, or the legacy top-level byte array. */
 export type ImageMode = "data_url" | "bytes";
 
 export interface ExtractContext {
   categorySlugs: readonly string[];
   defaultCurrency: string;
   locale: string;
-  today: string; // YYYY-MM-DD, UTC
+  today: string;
   imageMode?: ImageMode;
-  /** Eval only: another vision model to compare against VISION_MODEL. Production never sets it. */
   model?: string;
-  /** Injectable clock for latency; defaults to Date.now. */
   now?: () => number;
 }
 
 export type ExtractErrorCode = "unsupported_scanned_pdf" | "pdf_conversion_failed" | "invalid_output" | "ai_error" | "quota_exceeded";
 
 interface Telemetry {
-  /** One record per Workers AI call, in order; becomes `ai_usage` rows in M3. */
   calls: AiCallRecord[];
   /** Raw model replies, for the eval only. Never log or store these (raw_extraction holds the parsed Extraction). */
   replies: unknown[];
@@ -78,7 +70,6 @@ export type ExtractResult =
       ok: false;
       code: ExtractErrorCode;
       detail?: string;
-      /** invalid_output only: fields of the last reply that passed their own schema, to pre-fill review. */
       partial?: PartialExtraction;
     } & Telemetry);
 
@@ -148,7 +139,6 @@ export async function extractReceipt(ai: AiClient, input: ReceiptInput, ctx: Ext
     extra = { image: Array.from(input.bytes) };
   }
 
-  /** One LLM call, recorded whatever happens. Throws AiCallFailed on a Workers AI error. */
   const call = async (kind: AiCallKind, msgs: Message[]): Promise<{ reply: unknown; parsed: ParseResult }> => {
     const started = now();
     let out: unknown;
@@ -179,7 +169,6 @@ export async function extractReceipt(ai: AiClient, input: ReceiptInput, ctx: Ext
   try {
     let { reply, parsed } = await call("extract", messages);
     if (!parsed.ok) {
-      // One repair attempt with plain-language hints (spec: "retry once with a repair prompt").
       const previous = typeof reply === "string" ? reply : JSON.stringify(reply);
       ({ reply, parsed } = await call("repair", [
         ...messages,
@@ -208,7 +197,7 @@ function markdownRecord(
     inputMode: "pdf_text",
     promptTokens: tokens,
     completionTokens: null,
-    neuronsEst: outcome === "ok" ? 0 : null, // free for PDFs per Cloudflare docs; confirm in M1
+    neuronsEst: outcome === "ok" ? 0 : null,
     latencyMs,
     outcome,
     errorCode,

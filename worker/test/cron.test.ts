@@ -137,7 +137,6 @@ describe("runParkCron", () => {
   describe("with receipts from many users", () => {
     const DUE = "2026-11-12T00:05:00.000Z";
 
-    /** One receipt per user, then the next, so that every chunk holds as many users as it can. */
     async function parkInterleaved(userCount: number, perUser: number): Promise<string[]> {
       await db().delete(receipts);
       const ids: string[] = [];

@@ -1,7 +1,6 @@
 import { ApiError } from "./api-error";
 import { isBusyResponse, SERVICE_BUSY, serviceBusy } from "./service-busy";
 
-/** Every request to the Worker (same origin, fetch's default, so the session cookie goes with it). Throws ApiError unless it succeeded, and keeps the "service busy" banner up to date. */
 export async function send(path: string, init?: RequestInit): Promise<Response> {
   const sentIn = serviceBusy.period();
   const res = await fetch(path, init);

@@ -1,7 +1,5 @@
-// Scoring for the M1 eval. Pure functions (no Node APIs) so they run in the workerd test pool too.
 import { z } from "zod";
 
-/** Hand-labelled ground truth, stored next to each receipt as <name>.json. */
 export const Label = z.object({
   merchant: z.string().min(1),
   txn_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -17,7 +15,6 @@ export type Label = z.infer<typeof Label>;
 
 export const FIELDS = ["merchant", "txn_date", "txn_time", "total", "tax", "currency", "category_slug"] as const;
 export type Field = (typeof FIELDS)[number];
-/** null = not scored (the label leaves the field out). */
 export type FieldScores = Record<Field, boolean | null>;
 
 export interface Predicted {

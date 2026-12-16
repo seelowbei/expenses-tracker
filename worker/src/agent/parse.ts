@@ -1,13 +1,11 @@
 import { Extraction } from "./schema";
 
-/** Fields that passed their own schema in a reply that failed as a whole (unvalidated together). */
 export type PartialExtraction = Partial<Extraction>;
 
 export type ParseResult =
   | { ok: true; value: Extraction }
   | { ok: false; errors: string[]; partial: PartialExtraction };
 
-/** Keeps each normalised field that passes its own field schema; used to pre-fill review after invalid output. */
 export function partialFields(normalized: unknown): PartialExtraction {
   if (!normalized || typeof normalized !== "object") return {};
   const out: Record<string, unknown> = {};
@@ -19,7 +17,6 @@ export function partialFields(normalized: unknown): PartialExtraction {
   return out as PartialExtraction;
 }
 
-// Pulls the first top-level JSON object out of a model reply (handles ``` fences and stray prose).
 export function extractJsonObject(text: string): string | null {
   const start = text.indexOf("{");
   if (start === -1) return null;
@@ -85,8 +82,6 @@ export function normalizeDate(raw: string): string {
     const [day, year] = yearPos === -1 ? [nums[0]!, nums[1]!] : [nums[1 - yearPos]!, nums[yearPos]!];
     out = ymd(fullYear(year), monthIdx + 1, Number(day));
   } else if (monthIdx === undefined && nums.length > 0 && tokens[0] === nums[0] && (nums[0]!.length === 6 || nums[0]!.length === 8)) {
-    // Compact POS stamps: DDMMYY ("070726"), YYYYMMDD ("20260707") or DDMMYYYY ("07072026"),
-    // alone or first, followed by POS codes ("070726 19221 0204 8889").
     const n = nums[0]!;
     const ymdFirst = n.length === 8 && /^(19|20)/.test(n) && Number(n.slice(4, 6)) <= 12;
     out = ymdFirst
@@ -96,10 +91,6 @@ export function normalizeDate(raw: string): string {
   return out ?? s;
 }
 
-/**
- * Converts a printed time to 24-hour HH:MM ("6:19 PM" -> "18:19", "18:19:42" -> "18:19").
- * Returns null when it can't be read: time is optional and must never fail an extraction.
- */
 export function normalizeTime(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const m = raw.trim().toLowerCase().match(/^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\s*(?:([ap])\.?\s*m\.?)?$/);
@@ -126,10 +117,6 @@ const PAYMENT_KEYWORDS: [RegExp, PaymentMethod][] = [
   [/cash/, "cash"],
 ];
 
-/**
- * Maps a printed payment method ("Apple Pay", "VISA2") to the enum. Any other string -> "other":
- * payment method is not scored and must never fail an otherwise good extraction.
- */
 export function normalizePaymentMethod(raw: unknown): PaymentMethod | null {
   if (typeof raw !== "string" || raw.trim() === "") return null;
   const s = raw.trim().toLowerCase();
@@ -149,10 +136,6 @@ const PRICE_IN_TEXT = /\d\.\d{2}\b/;
 export const AMOUNTS_SEEN_MAX = 12;
 export const AMOUNT_LABEL_MAX = 40;
 
-/**
- * Keeps the summary lines that are usable: a non-empty label (trimmed, capped) and a numeric amount.
- * Anything else is dropped, and entries past the cap are cut: amounts_seen must never fail an extraction.
- */
 export function normalizeAmountsSeen(raw: unknown): { label: string; amount: number }[] {
   if (!Array.isArray(raw)) return [];
   const out: { label: string; amount: number }[] = [];
@@ -168,10 +151,6 @@ export function normalizeAmountsSeen(raw: unknown): { label: string; amount: num
   return out;
 }
 
-// Mechanical clean-up only: fill omitted nullable keys, coerce numeric strings, upper-case currency,
-// reformat printed dates (spec's day-first rule) and times (24-hour; unreadable -> null),
-// map payment methods to the enum (unknown -> "other"), make discount line items negative,
-// keep only usable amounts_seen entries.
 function normalize(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
   const o: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
@@ -179,7 +158,6 @@ function normalize(raw: unknown): unknown {
   o.payment_method = normalizePaymentMethod(o.payment_method);
   o.line_items ??= [];
   o.total = toNumber(o.total);
-  // A check field only: cap it instead of failing the extraction.
   o.total_text = typeof o.total_text === "string" && o.total_text.trim() !== "" ? o.total_text.trim().slice(0, 200) : null;
   o.confidence = toNumber(o.confidence);
   o.amounts_seen = normalizeAmountsSeen(o.amounts_seen);
@@ -246,7 +224,6 @@ export function parseExtraction(reply: unknown): ParseResult {
     partial: partialFields(normalized),
     errors: result.error.issues.map((i) => {
       const path = i.path.join(".") || "(root)";
-      // Show the unreadable date (capped) so eval runs reveal which printed format to support.
       if (path === "txn_date" && typeof rawDate === "string") return `txn_date: unreadable date ${JSON.stringify(rawDate.slice(0, 32))}`;
       return `${path}: ${i.message}`;
     }),

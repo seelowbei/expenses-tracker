@@ -3,7 +3,7 @@
 import * as pulumi from "@pulumi/pulumi";
 import * as cloudflare from "@pulumi/cloudflare";
 
-const env = pulumi.getStack(); // "staging" | "production"
+const env = pulumi.getStack();
 if (env !== "staging" && env !== "production") {
   throw new Error(`Unknown stack "${env}"; expected "staging" or "production".`);
 }
@@ -11,7 +11,6 @@ if (env !== "staging" && env !== "production") {
 const config = new pulumi.Config();
 const accountId = config.require("accountId");
 
-// D1: source of truth for users, sessions, receipts and the ledger.
 const db = new cloudflare.D1Database(
   "db",
   {
@@ -22,7 +21,6 @@ const db = new cloudflare.D1Database(
   { protect: true },
 );
 
-// Receipt extraction queue + dead-letter queue (consumer is wired in services/).
 const receiptsDlq = new cloudflare.Queue("receipts-dlq", {
   accountId,
   queueName: `receipts-${env}-dlq`,

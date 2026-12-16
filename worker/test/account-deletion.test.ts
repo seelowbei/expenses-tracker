@@ -1,4 +1,3 @@
-// DELETE /api/me and the same-day block on signing up again (spec, "Account deletion"), against real D1.
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,7 +40,6 @@ function remove(g: ReturnType<typeof fakeGoogle>, cookie: string | null, opts: {
   return requestWithEnv(makeApp(g).app, opts.env ?? {})("/api/me", { method: "DELETE", headers, body: opts.body ?? JSON.stringify({ confirm: "DELETE" }) });
 }
 
-/** A row in every table that has a user_id, linked to one another the way real data is. */
 async function fill(userId: string, mark: string) {
   const stamp = NOW.toISOString();
   const [receiptId, categoryId] = [crypto.randomUUID(), crypto.randomUUID()];
@@ -436,7 +434,6 @@ describe("signing up again", () => {
   });
 
   describe("racing a deletion", () => {
-    // Where the deletion lands in a sign-in by the existing account.
     const points: [string, RegExp][] = [
       ["before the account is looked up", /^select .* from "users" where "users"."google_sub"/i],
       ["before the profile update", /^update "users"/i],

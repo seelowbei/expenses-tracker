@@ -9,7 +9,6 @@ export const isServiceBusy = (error: unknown): boolean => error instanceof ApiEr
 
 const MAX_SCAN = 50_000;
 
-/** The 1xxx code a Cloudflare error page, problem document or plain text names; null when it names none. */
 function cloudflareCode(text: string, body: Record<string, unknown> | null): number | null {
   if (typeof body?.error_code === "number") return body.error_code;
   const words = text.slice(0, MAX_SCAN).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
@@ -39,7 +38,6 @@ export const serviceBusy = {
   get: () => busy,
   period: () => period,
   reached: () => { period++; set(true); },
-  /** The Worker answered a request sent during `sentIn`. */
   cleared: (sentIn: number) => { if (sentIn === period) set(false); },
   subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
 };

@@ -127,7 +127,7 @@ describe("applying rules", () => {
 
   it("gives null when the fix can't be computed or changes nothing", () => {
     expect(fixValue({ ...x, txn_date: "2026-11-13" }, rule("date_day_month_swapped"), today)).toBeNull(); // no 13th month
-    expect(fixValue({ ...x, txn_date: "2026-12-12" }, rule("date_day_month_swapped"), today)).toBeNull(); // same date
+    expect(fixValue({ ...x, txn_date: "2026-12-12" }, rule("date_day_month_swapped"), today)).toBeNull();
     expect(fixValue({ ...x, txn_date: "2026-03-02" }, rule("date_day_month_swapped"), "2026-02-01")).toBeNull(); // Feb 3: future
     expect(fixValue(x, rule("total_wrong_line", "grand total"), today)).toBeNull();
     expect(fixValue(x, rule("total_wrong_line", "sub total"), today)).toBeNull(); // already the total

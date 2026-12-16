@@ -1,14 +1,8 @@
-// Receipt formats and correction kinds for format rules (spec, "Learning from corrections", L2). Pure functions:
-// everything here is computed from the model's extraction and the user's saved values, never sent anywhere.
 import { isCurrencyCode, toMinor } from "./money";
 import type { Extraction } from "./schema";
 
 const COMPANY_SUFFIXES = [["pte", "ltd"], ["sdn", "bhd"], ["ltd"], ["inc"], ["llc"], ["co"]];
 
-/**
- * The merchant part of a receipt's format: NFKC, lowercase, no trailing "(Outlet)", letters, digits and spaces
- * only, without all-digit words, "#12" words or a trailing company suffix, capped at 80. "" means no format.
- */
 export function merchantKey(merchant: string): string {
   const base = merchant.normalize("NFKC").toLowerCase().replace(/\s*\([^()]*\)\s*$/u, "");
   const words = base.split(/\s+/u).filter((w) => !w.startsWith("#")).join(" ")
@@ -22,12 +16,10 @@ export function merchantKey(merchant: string): string {
   return words.join(" ").slice(0, 80).trim();
 }
 
-/** A summary-line label as stored in a rule: NFKC, lowercase, letters and single spaces only, max 40. */
 export function normaliseLabel(label: string): string {
   return label.normalize("NFKC").toLowerCase().replace(/[^\p{L}]+/gu, " ").trim().slice(0, 40).trim();
 }
 
-/** SHA-256 hex of the sorted, distinct normalised labels: tells layouts of one merchant apart. null without labels. */
 export async function labelSignature(amounts: Extraction["amounts_seen"]): Promise<string | null> {
   const labels = [...new Set(amounts.map((a) => normaliseLabel(a.label)).filter(Boolean))].sort();
   if (!labels.length) return null;
@@ -40,10 +32,8 @@ export const CORRECTION_KINDS = [
 ] as const;
 export type CorrectionKind = (typeof CORRECTION_KINDS)[number];
 
-/** `evidence` is a normalised label (total_wrong_line), an ISO code (currency_wrong) or "". */
 export interface Correction { kind: CorrectionKind; evidence: string }
 
-/** The saved values a correction is judged on, in stored form (minor units). */
 export interface SavedFields { txn_date: string; currency: string; total_minor: number; tax_minor: number | null }
 
 const OTHER: Correction = { kind: "other", evidence: "" };
@@ -73,10 +63,6 @@ function totalCorrection(raw: Extraction, rawTotal: number, rawTax: number | nul
   return OTHER;
 }
 
-/**
- * What the user corrected in the model's extraction, as rule kinds. Only date, total, tax and currency teach
- * anything; a change that fits no kind is `other`, which is counted but never applied. Unchanged fields give [].
- */
 export function classifyCorrection(raw: Extraction, saved: SavedFields): Correction[] {
   const out: Correction[] = [];
   if (raw.txn_date !== saved.txn_date) {
@@ -96,9 +82,6 @@ export function classifyCorrection(raw: Extraction, saved: SavedFields): Correct
   return out.filter((c, i) => out.findIndex((d) => d.kind === c.kind && d.evidence === c.evidence) === i);
 }
 
-// ---- Applying rules (L2c) ----
-
-/** The ledger field a correction kind fixes; `other` fixes nothing. */
 export type RuleField = "txn_date" | "total" | "currency";
 
 export function ruleField(kind: CorrectionKind): RuleField | null {
@@ -119,11 +102,6 @@ function isoDay(s: string): number | null {
   return Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== s ? null : t;
 }
 
-/**
- * The value a rule gives this receipt, computed only from its own extraction: a YYYY-MM-DD date, a total in major
- * units, or an ISO code. null when it can't be computed (no line with the label, an invalid or out-of-range swapped
- * date, a negative total) or when it would change nothing. `today` is YYYY-MM-DD, as for post-validation.
- */
 export function fixValue(x: Extraction, rule: RuleRef, today: string): string | number | null {
   switch (rule.kind) {
     case "date_day_month_swapped": {
@@ -152,12 +130,10 @@ export function fixValue(x: Extraction, rule: RuleRef, today: string): string | 
 }
 
 export interface AppliedRules {
-  /** The extraction with the rules' values in place; the model's own stays in raw_extraction. */
   extraction: Extraction;
   applied: { id: string; field: RuleField }[];
 }
 
-/** Applies at most one rule per field (the first given), each computed from the model's extraction. */
 export function applyRules(x: Extraction, rules: readonly RuleRef[], today: string): AppliedRules {
   const fixed: Extraction = { ...x };
   const applied: AppliedRules["applied"] = [];
@@ -174,27 +150,16 @@ export function applyRules(x: Extraction, rules: readonly RuleRef[], today: stri
   return { extraction: fixed, applied };
 }
 
-// ---- Which rules apply to a user (L2c) ----
-
-/** Users who must agree before a rule is shared with everyone. */
 export const FORMAT_RULE_MIN_USERS = 2;
-/** A user's own corrections (or the owner's, for a shared rule) that make a rule apply. */
 export const FORMAT_RULE_MIN_OWN = 2;
-/** Rejections by one user that stop a rule for that user. */
 export const FORMAT_RULE_MAX_REJECTIONS = 2;
 
-/** A rule for the receipt's format with its contribution counts, as seen by one user. */
 export interface RuleStats extends RuleRef {
   approved: boolean;
-  /** Distinct users with a correction or confirmed contribution. */
   teachingUsers: number;
-  /** Correction and confirmed contributions, all users. */
   teaching: number;
-  /** Every contribution is the owner's. */
   ownerOnly: boolean;
-  /** This user's correction and confirmed contributions. */
   ownTeaching: number;
-  /** This user's rejections. */
   ownRejected: number;
 }
 
@@ -224,12 +189,8 @@ export function chooseRules(rules: readonly RuleStats[]): RuleRef[] {
   return out;
 }
 
-// ---- Quieter checks (L3) ----
-
-/** Review reasons a user's own reviews can quiet for a format. Every other reason always goes to review. */
 export const SOFT_REASONS = ["total_unverified", "line_items_mismatch", "low_confidence"] as const;
 export type SoftReason = (typeof SOFT_REASONS)[number];
-/** Reviews in a row where a soft reason was unnecessary before it is no longer raised for that user and format. */
 export const REVIEW_STREAK_MIN = 3;
 
 /**
@@ -241,14 +202,12 @@ export function softReasons(reasons: readonly string[]): SoftReason[] {
   return SOFT_REASONS.filter((s) => reasons.includes(s) && !(s === "line_items_mismatch" && totalFlagged));
 }
 
-/** Splits reasons into those still raised and the soft ones whose streak reached REVIEW_STREAK_MIN. */
 export function quietReasons<R extends string>(reasons: readonly R[], streaks: ReadonlyMap<string, number>): { kept: R[]; suppressed: R[] } {
   const soft = new Set<string>(softReasons(reasons));
   const quiet = (r: R) => soft.has(r) && (streaks.get(r) ?? 0) >= REVIEW_STREAK_MIN;
   return { kept: reasons.filter((r) => !quiet(r)), suppressed: reasons.filter(quiet) };
 }
 
-/** Whether the saved total, date and currency are what the model read (so a soft flag on the receipt was unnecessary). */
 export function savedAsExtracted(x: Extraction, saved: SavedFields): boolean {
   return saved.txn_date === x.txn_date && saved.currency === x.currency && minor(x.total, x.currency) === saved.total_minor;
 }

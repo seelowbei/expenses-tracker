@@ -1,4 +1,3 @@
-// Opaque session tokens: the cookie holds 32 random bytes, D1 stores only their SHA-256.
 import { eq, lte, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -15,12 +14,10 @@ export const SESSION_TTL_MS = 30 * DAY_MS;
 /** Sliding renewal only when less than this remains, so ordinary requests do no D1 write. */
 export const SESSION_RENEW_BELOW_MS = 15 * DAY_MS;
 
-/** The account was deleted while its sign-in was still running. */
 export class AccountGoneError extends Error {
   readonly code = "account_deleted";
 }
 
-/** Throws AccountGoneError, storing nothing, when the user no longer exists. */
 export async function createSession(db: Db, userId: string, now = new Date()): Promise<{ token: string; expiresAt: Date }> {
   const token = toBase64Url(randomBytes(32));
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
@@ -35,7 +32,6 @@ export async function createSession(db: Db, userId: string, now = new Date()): P
 export interface ValidSession {
   user: User;
   sessionId: string;
-  /** Set when the session was renewed; the cookie must be re-issued with this expiry. */
   renewedUntil?: Date;
 }
 
@@ -67,7 +63,6 @@ export async function deleteUserSessions(db: Db, userId: string): Promise<void> 
   await db.delete(sessions).where(eq(sessions.userId, userId));
 }
 
-/** A system job: removes every session that has ended. Returns how many. */
 export async function purgeExpiredSessions(db: Db, now: Date): Promise<number> {
   const purged = await db.delete(sessions).where(lte(sessions.expiresAt, now.toISOString())).returning({ expiresAt: sessions.expiresAt });
   return purged.length;

@@ -1,4 +1,3 @@
-// What to tell the user when a sign-in is refused or a session ends.
 import { ApiError } from "./api-error";
 
 const MESSAGES: Record<string, string> = {
@@ -17,7 +16,6 @@ export const DELETE_SIGNED_OUT = "You were signed out before your account could 
 
 const SESSION_ENDED = "You were signed out. Please sign in again.";
 
-/** Refusals a person may want to ask about: the hosted privacy policy holds the private contact (beta plan, B5.7). */
 const CONTACT_NOTICES = new Set([MESSAGES.signup_full, MESSAGES.account_blocked]);
 export const needsContact = (notice: string): boolean => CONTACT_NOTICES.has(notice);
 
@@ -25,16 +23,13 @@ const message = (code: string): string | undefined => (Object.hasOwn(MESSAGES, c
 
 export const isSignedOut = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 401;
 
-/** For `?error=` on the sign-in redirect. */
 export const signInNotice = (code: string): string => message(code) ?? "Sign-in failed. Please try again.";
 
-/** For a 401 from the API; null when there is nothing to explain (not a 401, or simply not signed in). */
 export function sessionNotice(error: unknown): string | null {
   if (!isSignedOut(error) || error.code === "unauthenticated") return null;
   return message(error.code) ?? SESSION_ENDED;
 }
 
-/** An upload was interrupted, so even a plain 401 is explained. */
 export const uploadNotice = (error: ApiError): string => sessionNotice(error) ?? SESSION_ENDED;
 
 /** For the profile request: null when simply not signed in; any other failure, refusals included, is thrown. */

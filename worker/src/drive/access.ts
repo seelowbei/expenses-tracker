@@ -1,4 +1,3 @@
-// Per-user Drive access: access-token cache, refresh, and the disconnect path.
 import { eq } from "drizzle-orm";
 import type { AppDeps } from "../app-env";
 import { decryptToken, TokenCryptoError } from "../auth/crypto";
@@ -10,7 +9,6 @@ import type { Bindings } from "../env";
 import { log } from "../lib/log";
 import { DriveError, driveApi, type DriveApi } from "./client";
 
-/** Google no longer accepts this user's grant. Sessions are gone; the user must sign in again. */
 export class DriveDisconnectedError extends Error {
   readonly code = "drive_disconnected";
 }
@@ -40,7 +38,6 @@ export function googleConfig(env: Bindings, deps: AppDeps): GoogleConfig {
   };
 }
 
-/** `invalid_grant` / Drive 401: mark disconnected and delete sessions. Ledger data is untouched. */
 export async function markDisconnected(db: Db, userId: string): Promise<void> {
   tokenCache.delete(userId);
   await db.update(users).set({ driveStatus: "disconnected" }).where(eq(users.id, userId));

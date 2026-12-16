@@ -633,7 +633,6 @@ describe("POST /api/receipts/:id/retry allowance", () => {
     expect(await deliver("busy", 4)).toEqual({ action: "ack" });
     expect(await row(id)).toMatchObject({ status: "failed", error: "ai_error" });
     expect(await events(t.user.id)).toHaveLength(1);
-    // None of those counted towards the cap either.
     for (let i = 0; i < 3; i++) {
       expect((await t.retry(id)).status).toBe(202);
       await fail(id, "ai_error");

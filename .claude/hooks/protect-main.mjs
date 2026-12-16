@@ -30,7 +30,6 @@ export function simpleCommands(text) {
   let word = "";
   let inWord = false;
   let quote = null;
-  /** Heredocs opened on the current line; their bodies start after its newline. */
   let heredocs = [];
   const endWord = () => {
     if (inWord) words.push(word);
@@ -57,7 +56,6 @@ export function simpleCommands(text) {
       word += text[++i];
       inWord = true;
     } else if (ch === "#" && !inWord) {
-      // Comment: skip to the end of the line (the newline itself still ends the command).
       while (i + 1 < text.length && text[i + 1] !== "\n") i++;
     } else if (ch === "<" && text[i + 1] === "<" && text[i + 2] !== "<") {
       // Heredoc operator `<<DELIM`, `<<-DELIM`, `<<'DELIM'`, `<<"DELIM"`.
@@ -75,7 +73,6 @@ export function simpleCommands(text) {
       if (delim) heredocs.push({ delim, stripTabs });
     } else if (ch === "\n" && heredocs.length) {
       endCommand();
-      // Skip each body in order, up to and including its delimiter line.
       for (const { delim, stripTabs } of heredocs) {
         for (;;) {
           const start = i + 1;
@@ -104,7 +101,6 @@ export function simpleCommands(text) {
 const GIT_OPTS_WITH_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
 const PUSH_OPTS_WITH_VALUE = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
 
-/** Parses `git [opts] push [opts] [remote [refspec...]]`; null when the words aren't a push. */
 export function parsePush(words) {
   const gitAt = words.findIndex((w) => w === "git" || w.endsWith("/git"));
   if (gitAt < 0) return null;
@@ -135,7 +131,6 @@ export function parsePush(words) {
   return { dir, remote: positional[0] ?? null, refspecs: positional.slice(1), all };
 }
 
-/** Destination branch of one refspec; "HEAD" stays "HEAD" for the caller to resolve. */
 export function refspecTarget(spec) {
   const s = spec.replace(/^\+/, "");
   const dst = s.includes(":") ? s.slice(s.indexOf(":") + 1) : s;
@@ -150,7 +145,6 @@ function git(dir, args) {
   }
 }
 
-/** Current branch and where a bare `git push` would go (e.g. "origin/main"), from the repo at `dir`. */
 export function repoState(dir) {
   return {
     branch: git(dir, ["symbolic-ref", "--short", "-q", "HEAD"]),
@@ -158,7 +152,6 @@ export function repoState(dir) {
   };
 }
 
-/** Returns why a push in `commandLine` would update a protected branch, or null. */
 export function blockedPush(commandLine, cwd, state = repoState) {
   let dir = cwd;
   for (const words of simpleCommands(commandLine)) {
@@ -197,7 +190,7 @@ async function main() {
   try {
     payload = JSON.parse(raw);
   } catch {
-    return; // not our business; let other checks decide
+    return;
   }
   if (payload.tool_name !== "Bash") return;
   const reason = blockedPush(commandText(payload.tool_input?.command), payload.cwd || process.cwd());

@@ -1,4 +1,3 @@
-// Refresh-token encryption (AES-GCM) and HMAC-signed cookie values. Pure Web Crypto.
 import { fromBase64, fromBase64Url, randomBytes, toBase64, toBase64Url, toHex } from "../lib/encoding";
 
 export class TokenCryptoError extends Error {
@@ -40,14 +39,12 @@ function hmacKey(secretB64: string): Promise<CryptoKey> {
   return key;
 }
 
-/** Encrypts a refresh token as `v1:<iv b64>:<ciphertext b64>` with a random 12-byte IV. */
 export async function encryptToken(secretB64: string, plaintext: string): Promise<string> {
   const iv = randomBytes(12);
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(secretB64), new TextEncoder().encode(plaintext));
   return `v1:${toBase64(iv)}:${toBase64(new Uint8Array(ct))}`;
 }
 
-/** Throws TokenCryptoError on a malformed value, wrong key or tampered ciphertext. */
 export async function decryptToken(secretB64: string, stored: string): Promise<string> {
   const parts = stored.split(":");
   if (parts.length !== 3 || parts[0] !== "v1") throw new TokenCryptoError("unsupported token format");
@@ -77,7 +74,6 @@ export async function signValue(secretB64: string, payload: string): Promise<str
   return `${toBase64Url(data)}.${toBase64Url(new Uint8Array(sig))}`;
 }
 
-/** Returns the payload, or null if the value is malformed or the signature does not match. */
 export async function verifySignedValue(secretB64: string, value: string): Promise<string | null> {
   const [p, s, extra] = value.split(".");
   if (!p || !s || extra !== undefined) return null;
@@ -106,7 +102,6 @@ function deletedAccountKey(secretB64: string): Promise<CryptoKey> {
   return key;
 }
 
-/** Keyed hash of a Google subject for `deleted_accounts`, hex. Not reversible or guessable without the secret. */
 export async function deletedAccountHash(secretB64: string, googleSub: string): Promise<string> {
   return toHex(await crypto.subtle.sign("HMAC", await deletedAccountKey(secretB64), new TextEncoder().encode(googleSub)));
 }

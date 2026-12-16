@@ -7,7 +7,6 @@ import type { ReceiptMessage } from "./message";
 import { processReceipt } from "./process";
 import { retryDelaySeconds } from "./timing";
 
-/** `queue` handler. `max_batch_size: 1`, but any batch size works. */
 export async function handleQueue(
   batch: MessageBatch<ReceiptMessage>,
   env: Bindings,

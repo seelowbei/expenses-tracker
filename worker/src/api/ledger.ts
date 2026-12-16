@@ -37,7 +37,6 @@ ledgerRoutes.get("/", async (c) => {
   return c.json(body);
 });
 
-/** An entry with no receipt, typed by hand (spec, "Manual and recurring entries"). No Drive or AI call, no daily slot. */
 ledgerRoutes.post("/", async (c) => {
   const read = await readJsonBody(c.req.raw);
   if (!read.ok) return c.json({ error: read.error }, read.status);

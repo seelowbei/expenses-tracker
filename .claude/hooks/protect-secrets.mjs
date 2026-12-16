@@ -105,7 +105,7 @@ let payload;
 try {
   payload = JSON.parse(raw);
 } catch {
-  process.exit(0); // not our business; let other checks decide
+  process.exit(0);
 }
 
 const hit = check(payload.tool_name, payload.tool_input ?? {});

@@ -1,4 +1,3 @@
-// pnpm test:hooks  (node --test ".claude/hooks/*.test.mjs"; also run in CI)
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

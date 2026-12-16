@@ -11,7 +11,6 @@ import { receipts, usageEvents, users, type Receipt } from "./schema";
 export const STALE_UPLOAD_MS = 2 * 60 * 1000;
 export const MAX_RETRIES_PER_RECEIPT = 3;
 
-/** `account_deleted`: the user was deleted while the request was running. */
 export type Refusal = "duplicate_receipt" | "retry_limit_reached" | "daily_limit_reached" | "account_deleted";
 
 export interface UploadFile {
@@ -65,7 +64,6 @@ export async function startUpload(db: Db, userId: string, file: UploadFile, limi
   ]);
   if (inserted[0]) return { receipt: inserted[0] };
   if (!user) return { refused: "account_deleted" };
-  // No slot, or an identical upload got there first (UNIQUE user_id, sha256).
   return existing ? { refused: "duplicate_receipt", receiptId: existing.id } : { refused: "daily_limit_reached" };
 }
 

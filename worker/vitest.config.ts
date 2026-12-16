@@ -24,7 +24,6 @@ export default defineConfig(async () => {
             LEGAL_BASE_URL: "https://legal.example/expenses",
             GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
             GOOGLE_CLIENT_SECRET: "test-client-secret",
-            // 32 zero bytes / 32 0x01 bytes, base64. Test-only keys.
             TOKEN_ENC_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             SESSION_SECRET: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
           },

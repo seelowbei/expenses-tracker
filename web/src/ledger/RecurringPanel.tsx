@@ -11,7 +11,6 @@ import { formatMoney, localDate } from "./format";
 import { PlusIcon, RepeatIcon } from "./icons";
 import { SelectControl } from "./SelectControl";
 
-// Spec, "Manual and recurring entries": repeating expenses with no invoice, e.g. insurance by direct debit.
 const FREQUENCY_LABEL = { monthly: "Monthly", quarterly: "Every 3 months", yearly: "Yearly" } as const;
 const PAYMENT_METHODS = ["bank_transfer", "card", "ewallet", "cash", "other"];
 

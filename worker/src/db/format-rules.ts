@@ -1,4 +1,3 @@
-// Format rules and their contributions (spec, "Learning from corrections", L2).
 import { and, eq, inArray, isNull, ne, notExists, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -20,7 +19,6 @@ export const deleteOrphanFormatRules = (db: Db) =>
     db.select({ one: sql`1` }).from(formatRuleContributions).where(sql`${formatRuleContributions.ruleId} = ${formatRules.id}`),
   ));
 
-/** What the first reviewed save of an AI entry teaches: the receipt as extracted and the values the user kept. */
 export interface ReviewLesson {
   userId: string;
   isOwner: boolean;
@@ -29,7 +27,6 @@ export interface ReviewLesson {
   now: Date;
 }
 
-/** What a review taught: new corrections, and the applied rules the user kept or changed. */
 export interface ReviewOutcome {
   corrections: CorrectionKind[];
   confirmed: string[];
@@ -42,7 +39,7 @@ const NOTHING: ReviewOutcome = { corrections: [], confirmed: [], rejected: [] };
 export function storedExtraction(raw: string | null): Extraction | null {
   if (!raw || raw.length > MAX_STORED_EXTRACTION) return null;
   try {
-    // Extractions stored before L2a have no amounts_seen: they still teach date, tax and currency corrections.
+    // Older extractions have no amounts_seen: they still teach date, tax and currency corrections.
     const parsed = Extraction.safeParse({ amounts_seen: [], ...JSON.parse(raw) });
     return parsed.success ? parsed.data : null;
   } catch {
@@ -62,7 +59,6 @@ function appliedRuleIds(stored: string | null): string[] {
   }
 }
 
-/** Whether the saved field still holds the value the rule gave, in stored form. */
 function keptFix(raw: Extraction, rule: RuleRef, saved: SavedFields, today: string): boolean | null {
   const value = fixValue(raw, rule, today);
   if (value === null) return null;
@@ -134,10 +130,6 @@ export async function learnFromReview(db: Db, lesson: ReviewLesson): Promise<Rev
   return outcome;
 }
 
-/**
- * L2c: the fields the applied rules changed, each with the model's own reading (minor units for the total). A rule
- * deleted since, or an unreadable extraction, shows no change; the entry's values are unaffected.
- */
 export async function ruleChanges(db: Db, rawExtraction: string | null, storedIds: string | null): Promise<RuleChange[]> {
   const ids = appliedRuleIds(storedIds);
   const raw = ids.length ? storedExtraction(rawExtraction) : null;
@@ -153,10 +145,6 @@ export async function ruleChanges(db: Db, rawExtraction: string | null, storedId
 
 export interface ReceiptFormat { merchantKey: string; mimeType: string; currency: string }
 
-/**
- * L2c: the usable rules for a format with their contribution counts as `userId` sees them, in one indexed read
- * (the unique index starts with the format). Disabled and `other` rules are left out.
- */
 export async function ruleStatsFor(db: Db, userId: string, format: ReceiptFormat): Promise<RuleStats[]> {
   const c = formatRuleContributions;
   const teaching = sql`${c.outcome} IN ('correction', 'confirmed')`;

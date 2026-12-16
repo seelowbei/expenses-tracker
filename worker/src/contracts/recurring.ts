@@ -2,7 +2,6 @@ import { z } from "zod";
 import { FREQUENCIES, type Frequency } from "../lib/recurrence";
 import { LedgerDelete, LedgerFields } from "./ledger-write";
 
-// Spec, "Manual and recurring entries". The money and text fields share LedgerFields' limits.
 const ruleFields = LedgerFields.pick({ merchant: true, category_id: true, currency: true, total_minor: true, payment_method: true, notes: true });
 
 export const RecurringCreate = ruleFields.extend({
@@ -37,5 +36,4 @@ export interface RecurringRule {
   updated_at: string;
 }
 
-/** Rules a user may have that have not ended. */
 export const MAX_ACTIVE_RULES = 20;

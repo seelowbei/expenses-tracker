@@ -13,7 +13,6 @@ export const checkOrigin = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
-/** Resolves the session cookie to `c.var.user`; 401 otherwise. user_id always comes from here. */
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   const token = readSessionCookie(c);
   const session = token ? await validateSession(c.var.db, token) : null;

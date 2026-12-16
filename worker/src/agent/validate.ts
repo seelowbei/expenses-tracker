@@ -16,7 +16,7 @@ export type ReviewReason =
   | "total_unverified"
   | "total_is_subtotal"
   | "repaired"
-  | "format_rule_applied"; // a format rule changed a field (L2c); set by the consumer, not here
+  | "format_rule_applied";
 
 export interface LedgerDraft {
   merchant: string;
@@ -39,18 +39,12 @@ export interface ValidationResult {
 
 const DAY_MS = 86_400_000;
 
-// Labels for amounts that are not the final amount paid.
 const NOT_FINAL_TOTAL = /sub[\s-]*total|before\s+(?:discount|voucher|promo|gst|tax)|\bexcl/i;
 // Words that mark a line as the one carrying the amount paid.
 // An amount printed right after a tax label ("(GST : $0.18)", "VAT 1.20") is the tax, not the total.
 const TAX_AMOUNT = /\b(?:gst|vat|sst|tax)\b[^\d\n]{0,6}\d[\d,]*(?:\.\d+)?/gi;
 const TOTAL_WORD = /total|paid|amount|charge|due|balance|payable|合計|合计|总计|小計|小计/i;
 
-/**
- * Money amounts printed in a line: "S$ 1,234.50" -> 1234.5; "12,50" (comma decimal) -> 12.5.
- * Only amounts with decimals unless `wholeNumbers` (zero-decimal currencies such as JPY), so
- * receipt numbers and quantities ("Receipt #1414-8063", "TOTAL(6Qt)") are not taken as amounts.
- */
 export function amountsIn(text: string, wholeNumbers = false): number[] {
   const out: number[] = [];
   for (const m of text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []) {
@@ -62,7 +56,6 @@ export function amountsIn(text: string, wholeNumbers = false): number[] {
 }
 
 export interface ValidateOptions {
-  /** The extraction needed a repair call: the first reply was invalid, so trust it less. */
   repaired?: boolean;
 }
 
@@ -72,7 +65,6 @@ function parseIsoDate(s: string): number | null {
   return t;
 }
 
-// Post-validation rules from the spec (code, not LLM). `today` is YYYY-MM-DD (UTC).
 export function postValidate(
   x: Extraction,
   categorySlugs: readonly string[],
@@ -100,7 +92,7 @@ export function postValidate(
   let currency = x.currency;
   if (!isCurrencyCode(currency)) {
     reasons.push("invalid_currency");
-    currency = "XXX"; // ISO 4217 "no currency"; entry must be reviewed anyway
+    currency = "XXX";
   }
 
   if (x.line_items.length > 0) {
@@ -112,7 +104,7 @@ export function postValidate(
     if (!matches(x.total - tax) && !matches(x.total)) reasons.push("line_items_mismatch");
   }
 
-  // The model reports confidence 1.0 almost always (M1 eval), so check the total against the line
+  // Model confidence is too coarse to trust, so check the total against the line
   // it says it was copied from:
   // - amounts in the line (other than the tax, by value or by label) and none equal to the total -> conflict;
   // - no amount but a total word ("Total", "TOTAL(6Qt)") -> table layout, can't check, accept;
@@ -141,7 +133,7 @@ export function postValidate(
     draft: {
       merchant: x.merchant,
       txn_date: x.txn_date,
-      txn_time: x.txn_time, // never forces review
+      txn_time: x.txn_time,
       currency,
       total_minor: toMinor(x.total, currency),
       tax_minor: x.tax === null ? null : toMinor(x.tax, currency),

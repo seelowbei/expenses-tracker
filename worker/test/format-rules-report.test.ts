@@ -1,5 +1,3 @@
-// The operator's format rules report (spec, "Learning from corrections", L2): run the SQL file against seeded
-// rules so it cannot silently break when the schema grows.
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { formatRuleContributions, formatRules, receipts } from "../src/db/schema";

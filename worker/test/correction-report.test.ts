@@ -1,5 +1,3 @@
-// L1 correction report (spec, "Learning from corrections"): run the operator's SQL file against seeded
-// entries so it cannot silently break when the schema grows.
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
@@ -113,7 +111,6 @@ describe("correction report", () => {
     expect(get("quieted", "line_items_mismatch")).toEqual({ total: 2, n: 1, pct: 50 });
     expect(get("unflagged", "core_field_edited")).toEqual({ total: 2, n: 1, pct: 50 });
 
-    // Model accuracy on total, date and currency, with and without format rules and per prompt version.
     expect(get("rules", "applied")).toEqual({ total: 1, n: 1, pct: 100 });
     expect(get("rules", "not_applied")).toEqual({ total: 5, n: 2, pct: 40 });
     expect(get("prompt", "none")).toEqual({ total: 4, n: 2, pct: 50 });

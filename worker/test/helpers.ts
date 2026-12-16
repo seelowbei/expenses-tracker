@@ -1,4 +1,3 @@
-// Test helpers: a scripted fake for Google (OAuth token endpoint + Drive) and seeded users with sessions.
 import { env } from "cloudflare:workers";
 import type { Fetcher } from "../src/app-env";
 import { encryptToken } from "../src/auth/crypto";
@@ -69,7 +68,6 @@ export function tokenResponse(opts: { sub: string; email: string; refreshToken?:
   });
 }
 
-/** A RECEIPT_QUEUE stand-in that records sends, or throws when `failing` is set. */
 export function fakeQueue() {
   const sent: ReceiptMessage[] = [];
   const state = { failing: false };
@@ -94,7 +92,6 @@ export function makeApp(fake = fakeGoogle(), queue = fakeQueue()) {
 
 export const db = () => getDb(env.DB);
 
-/** Adds addresses to the `blocked_emails` table, normalized as the operator must type them. */
 export async function blockEmails(...emails: string[]): Promise<void> {
   await db().insert(blockedEmails).values(emails.map((email) => ({ email: normalizeEmail(email) }))).onConflictDoNothing();
 }
@@ -103,7 +100,6 @@ export async function blockEmails(...emails: string[]): Promise<void> {
 // Cast: the generated Env marks AI/RECEIPT_QUEUE optional; code under test never touches the real ones.
 export const bindings = (overrides: Partial<Bindings> = {}): Bindings => ({ ...(env as unknown as Bindings), ...overrides });
 
-/** Runs app requests against the test env with some bindings replaced. */
 export function requestWithEnv(app: ReturnType<typeof makeApp>["app"], overrides: Partial<Bindings>) {
   const patched = bindings({ RECEIPT_QUEUE: fakeQueue().queue, ...overrides });
   return (path: string, init: RequestInit = {}) => app.request(path, init, patched);
@@ -215,7 +211,6 @@ export async function seedUser(opts: { email?: string; refreshToken?: string | n
   return { id, token, cookie: `${SESSION_COOKIE}=${token}` };
 }
 
-/** Parses `Set-Cookie` headers into name -> raw cookie string. */
 export function setCookies(res: Response): Map<string, string> {
   const out = new Map<string, string>();
   for (const c of res.headers.getSetCookie()) out.set(c.split("=")[0]!, c);
@@ -224,7 +219,6 @@ export function setCookies(res: Response): Map<string, string> {
 
 export const cookieValue = (raw: string) => raw.split(";")[0]!.split("=").slice(1).join("=");
 
-/** Starts sign-in, then calls the callback with Google's answer. Returns the final response. */
 export async function signIn(google: ReturnType<typeof fakeGoogle>, start = "/auth/google", env: Partial<Bindings> = {}) {
   const { app } = makeApp(google);
   const request = requestWithEnv(app, env);
@@ -247,14 +241,12 @@ export async function tablesWithUserId(): Promise<string[]> {
   return results.map((r) => r.name);
 }
 
-/** Every row of every app table, as JSON text. */
 export async function dumpDatabase(): Promise<string> {
   const { results } = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").all<{ name: string }>();
   const rows = await Promise.all(results.map(async ({ name }) => (await env.DB.prepare(`SELECT * FROM "${name}"`).all()).results));
   return JSON.stringify(rows);
 }
 
-/** Deletes the account the way another tab would: the real request, with Google's revoke faked. Returns its status. */
 export async function deleteAccountAs(cookie: string): Promise<number> {
   const google = fakeGoogle({ [REVOKE_URL]: () => new Response(null, { status: 200 }) });
   const res = await makeApp(google).request("/api/me", {

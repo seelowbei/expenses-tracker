@@ -1,4 +1,3 @@
-// Who may use the app (spec, "Public beta"). The owner and block checks for every entry point go through here.
 import { inArray } from "drizzle-orm";
 import { normalizeEmail, parseBetaConfig, type BetaBindings } from "../config/beta";
 import type { Db } from "../db/client";
@@ -7,7 +6,6 @@ import { blockedEmails } from "../db/schema";
 export interface AccessPolicy {
   /** Blocking wins over ownership, so a compromised owner account can be shut out too. */
   isBlocked(email: string): Promise<boolean>;
-  /** The addresses among `emails` that are blocked, in one D1 query. */
   blockedAmong(emails: readonly string[]): Promise<Set<string>>;
   isOwner(email: string): boolean;
   /** Accounts that may exist before this new one is refused; null: never refused (the owner). */
@@ -19,7 +17,6 @@ export interface AccessPolicy {
 /** D1 binds at most 100 parameters per query. */
 const CHUNK = 90;
 
-/** The block list is the `blocked_emails` table, edited by hand (spec, "Public beta"). */
 export function accessPolicy(env: BetaBindings, db: Db): AccessPolicy {
   const config = parseBetaConfig(env);
   const blockedAmong = async (emails: readonly string[]) => {

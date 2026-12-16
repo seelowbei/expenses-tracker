@@ -20,7 +20,6 @@ import { handleQueue } from "./pipeline/queue";
 
 const defaultDeps: AppDeps = { fetch: (input, init) => fetch(input, init) };
 
-/** Tests pass fake deps (Google fetch); production uses the global fetch. */
 export function createApp(deps: AppDeps = defaultDeps) {
   const app = new Hono<AppEnv>();
 
@@ -32,7 +31,6 @@ export function createApp(deps: AppDeps = defaultDeps) {
   });
 
   app.get("/api/health", (c) => c.json({ ok: true }));
-  // Public: the links on every page, the sign-in page included.
   app.get("/api/legal", (c) => {
     const legal = parseLegalConfig(c.env);
     c.header("Cache-Control", "public, max-age=300");
@@ -48,7 +46,6 @@ export function createApp(deps: AppDeps = defaultDeps) {
   app.route("/api/dev", devRoutes);
   app.route("/auth", authRoutes);
 
-  // Everything else under /api needs a session; state-changing routes also need our Origin.
   app.use("/api/*", checkOrigin, requireUser);
   app.route("/api/me", meRoutes);
   app.route("/api/categories", categoryRoutes);

@@ -1,4 +1,3 @@
-// L2c: the queue consumer applies format rules to a new receipt (spec, "Learning from corrections").
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { AiClient } from "../src/agent/extract";

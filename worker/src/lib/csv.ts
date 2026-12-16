@@ -1,6 +1,5 @@
 import { currencyExponent } from "../agent/money";
 
-/** Exact decimal text for integer minor units ("1234" SGD → "12.34"); no grouping, so spreadsheets parse it. */
 export function decimalAmount(minor: number, currency: string): string {
   const exponent = currencyExponent(currency);
   const value = BigInt(minor);

@@ -1,4 +1,3 @@
-// `ai_usage` rows from the agent's per-call records. Counts and codes only, never receipt content.
 import type { AiCallRecord } from "../agent/usage";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { Db } from "./client";

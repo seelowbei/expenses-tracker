@@ -8,7 +8,6 @@ import type { Db } from "./client";
 import { categories, ledgerEntries as ledger, recurringExpenses as rules, users } from "./schema";
 import type { z } from "zod";
 
-/** Occurrences one rule posts per request or cron run: 12 months of backfill plus today. */
 export const MAX_POSTED_PER_RUN = 13;
 
 const visibleCategory = (userId: string, categoryId: string) =>
@@ -18,7 +17,6 @@ async function categoryVisible(db: Db, userId: string, categoryId: string) {
   return !!await db.select({ id: categories.id }).from(categories).where(visibleCategory(userId, categoryId)).get();
 }
 
-/** An entry typed by hand, with no receipt: confirmed, since the person entered it. */
 export async function createManualEntry(db: Db, userId: string, values: z.infer<typeof LedgerFields>): Promise<string | null> {
   const id = crypto.randomUUID(), stamp = new Date().toISOString();
   const saved = await db.insert(ledger).select(db.select({
@@ -57,7 +55,6 @@ function postEntries(db: Db, rule: { id: string; userId: string }, dates: string
 
 type CreateResult = { rule: RecurringRule; entriesPosted: number } | { error: "not_found" | "recurring_limit_reached" };
 
-/** Creates a rule and, in the same batch, posts every occurrence from its start up to today. */
 export async function createRule(db: Db, userId: string, values: RecurringCreate, today: string): Promise<CreateResult> {
   const id = crypto.randomUUID(), stamp = new Date().toISOString();
   const dayOfMonth = Number(values.start_date.slice(8, 10));
@@ -100,7 +97,6 @@ export function readRule(db: Db, userId: string, id: string): Promise<RecurringR
     .where(and(eq(rules.userId, userId), eq(rules.id, id))).get();
 }
 
-/** Rules that have not ended first, by next due date; then ended ones, newest end first. */
 export function listRules(db: Db, userId: string): Promise<RecurringRule[]> {
   return db.select(ruleColumns).from(rules).innerJoin(categories, ruleCategory).where(eq(rules.userId, userId))
     .orderBy(sql`${rules.nextDueDate} IS NULL`, asc(rules.nextDueDate), desc(rules.endDate), desc(rules.createdAt), asc(rules.id))
@@ -135,7 +131,6 @@ export async function patchRule(db: Db, userId: string, id: string, patch: Recur
   return await readRule(db, userId, id) ?? "not_found";
 }
 
-/** Rules the daily cron handles per run; the rest catch up on the next run. */
 export const DUE_RULES_PER_RUN = 50;
 
 /**

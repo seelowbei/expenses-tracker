@@ -9,7 +9,6 @@ export const editorControl = "field w-full min-w-0";
 export const editorButton = "btn";
 const signed = (amount: string) => amount.startsWith("-") ? amount : `+${amount}`;
 
-/** Fields a format rule changed, each with what the model read on the receipt (L2c). */
 export type FieldNotes = Partial<Record<"txn_date" | "total" | "currency", string>>;
 
 export function EntryFields({ form, setForm, errors, categories, categoryAction, notes = {} }: {

@@ -5,7 +5,6 @@ import type { Category } from "../db/schema";
 import { LedgerFields } from "./ledger-write";
 import type { ReviewDraft } from "./review";
 
-/** Convert the stored JSON number's decimal representation without rounding. */
 function exactMinor(value: unknown, currency: string): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   const [coefficient, exponent = "0"] = String(value).split("e");

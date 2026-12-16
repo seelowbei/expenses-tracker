@@ -1,4 +1,3 @@
-// L2b: the first reviewed save of an AI entry teaches format rules (spec, "Learning from corrections").
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { Extraction } from "../src/agent/schema";

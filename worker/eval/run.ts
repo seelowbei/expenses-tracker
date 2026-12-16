@@ -1,4 +1,4 @@
-// M1 eval runner (Node). Sends each receipt in eval/receipts/ to the local Worker's
+// Eval runner (Node). Sends each receipt in eval/receipts/ to the local Worker's
 // /api/dev/extract route and scores the result against <name>.json labels.
 //
 //   pnpm --filter worker dev        # terminal 1 (needs Workers AI auth)
@@ -146,9 +146,7 @@ async function main() {
     );
   }
 
-  // ---- Summary ----
   const scored = rows.filter((r) => r.scores);
-  // Per field, only receipts whose label includes it (txn_time can be left out).
   const fieldStats = Object.fromEntries(
     FIELDS.map((k) => {
       const withField = scored.filter((r) => r.scores![k] !== null);

@@ -34,7 +34,6 @@ export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-/** Shift a YYYY-MM-DD date by whole months, clamping to the target month's last day (May 31 − 3 → Feb 28). */
 export function shiftDate(day: string, months: number) {
   const target = shiftMonth(day.slice(0, 7), months);
   const last = Number(monthRange(target).to.slice(8));
@@ -50,7 +49,6 @@ export function presetRange(preset: "1m" | "3m" | "1y", today: string) {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayLabel = (day: string, year: boolean) => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8))}${year ? `, ${day.slice(0, 4)}` : ""}`;
 
-/** "Oct 19 – Nov 19, 2026"; the year shows on both ends only when they differ. */
 export function rangeLabel(from: string, to: string) {
   const sameYear = from.slice(0, 4) === to.slice(0, 4);
   return from === to ? dayLabel(from, true) : `${dayLabel(from, !sameYear)} – ${dayLabel(to, true)}`;
