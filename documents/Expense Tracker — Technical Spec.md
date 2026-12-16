@@ -450,7 +450,8 @@ One read-only SQL file, `worker/scripts/correction-report.sql`, run by the opera
 - **Per field:** edit rate for merchant (case-insensitive, trimmed), `txn_date`, `txn_time`, currency, total, tax and category, comparing `raw_extraction` with the entry. Amounts in `raw_extraction` are major units: the report converts them with the exponents in `src/agent/money.ts` (a `CASE` over the overrides, else 2). Category compares the slug in `raw_extraction` with the entry's category slug.
 - **Per review reason** (from `receipts.review_reasons` via `json_each`; D1 caps compound `SELECT`s, so fixed metrics are one aggregate row unpivoted through `json_each`): reviewed count, and the share where total, date and currency were all unchanged. That share is how often the flag was unnecessary for the fields it protects. Merchant, category and notes edits do not count against a flag: no check looks at them.
 - **Overall:** share of reviewed receipts that went to review, share with any field edited, and the same for receipts with no review reason (missed errors).
-- **Once L2 and L3 ship:** the same counts split by `receipts.prompt_version`, by whether `receipts.applied_rule_ids` is set, and by `receipts.suppressed_reasons`, so the report shows whether prompt changes, rules and suppression helped.
+- **Quieted reasons (L3):** per reason in `receipts.suppressed_reasons`, reviewed count and the share where total, date and currency were unchanged, so the rest are errors L3 let through. Quieted entries are left out of the missed-errors count above, and quieted entries never reviewed are counted apart.
+- **Still to add:** the same counts split by `receipts.prompt_version` and by whether `receipts.applied_rule_ids` is set, so the report shows whether prompt changes and rules helped.
 
 L1 adds no migration and no route. A unit test runs the SQL against seeded entries in workerd so the report cannot silently break when the schema grows.
 
