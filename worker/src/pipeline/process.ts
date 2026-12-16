@@ -2,6 +2,7 @@
 // Pure orchestration over injected AI, fetch, D1 and clock, so every outcome is testable without Workers AI.
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { PROMPT_VERSION } from "../agent/prompt";
 import { extractReceipt, type AiClient, type ExtractResult, type ReceiptInput } from "../agent/extract";
 import type { AppDeps } from "../app-env";
 import { accessPolicy } from "../auth/access-policy";
@@ -225,6 +226,7 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
         status: result.status,
         error: null,
         rawExtraction: JSON.stringify(result.extraction),
+        promptVersion: PROMPT_VERSION,
         reviewReasons: result.status === "needs_review" ? JSON.stringify(result.reasons) : null,
       },
       { result, ledger },
@@ -236,7 +238,7 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
     case "invalid_output":
       // No ledger entry: the review form (M4) is pre-filled from the fields that did parse.
       await finish(
-        { status: "needs_review", error: "invalid_output", rawExtraction: JSON.stringify(result.partial ?? {}), reviewReasons: null },
+        { status: "needs_review", error: "invalid_output", rawExtraction: JSON.stringify(result.partial ?? {}), reviewReasons: null, promptVersion: PROMPT_VERSION },
         { result },
       );
       return ACK;

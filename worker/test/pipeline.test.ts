@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AiClient } from "../src/agent/extract";
+import { PROMPT_VERSION } from "../src/agent/prompt";
 import { aiUsage, blockedEmails, categories, ledgerEntries, receipts, users } from "../src/db/schema";
 import { cacheAccessToken, clearAccessTokenCache } from "../src/drive/access";
 import type { ReceiptMessage } from "../src/pipeline/message";
@@ -103,8 +104,8 @@ describe("processReceipt: valid extraction", () => {
     expect(await run(ai)).toEqual({ action: "ack" });
 
     const r = await receiptRow(id);
-    expect(r).toMatchObject({ status: "done", error: null, attempts: 1, reviewReasons: null, retryAfter: null });
-    expect(JSON.parse(r!.rawExtraction!)).toMatchObject({ merchant: "Grab", txn_date: "2026-11-01", total: 18.4 });
+    expect(r).toMatchObject({ status: "done", error: null, attempts: 1, reviewReasons: null, retryAfter: null, promptVersion: PROMPT_VERSION });
+    expect(JSON.parse(r!.rawExtraction!)).toMatchObject({ merchant: "Grab", txn_date: "2026-11-01", total: 18.4, amounts_seen: [] });
 
     const [entry, ...more] = await ledgerFor(id);
     expect(more).toEqual([]);
@@ -322,6 +323,7 @@ describe("processReceipt: overlapping deliveries", () => {
       expect(JSON.parse(finished!.rawExtraction!)).toMatchObject({ merchant: "Partial result", total: 4.5, currency: "SGD" });
     } else {
       expect(finished!.rawExtraction).toBeNull();
+      expect(finished!.promptVersion).toBeNull(); // no extraction stored, so no prompt version
     }
     expect(finished!.retryAfter).toBe(error === "ai_quota" ? "2026-11-12T00:05:00.000Z" : null);
     expect(await ledgerFor(id)).toEqual([]);
@@ -338,7 +340,7 @@ describe("processReceipt: failures", () => {
     const half = JSON.stringify({ merchant: "Kopitiam", total: 4.5, currency: "SGD", txn_date: "??" });
     await run(fakeAi([half, half]).ai);
     const r = await receiptRow(id);
-    expect(r).toMatchObject({ status: "needs_review", error: "invalid_output", reviewReasons: null });
+    expect(r).toMatchObject({ status: "needs_review", error: "invalid_output", reviewReasons: null, promptVersion: PROMPT_VERSION });
     expect(JSON.parse(r!.rawExtraction!)).toMatchObject({ merchant: "Kopitiam", total: 4.5 });
     expect(await ledgerFor(id)).toEqual([]);
     expect((await usageFor(id)).map((u) => [u.kind, u.outcome]).sort()).toEqual([

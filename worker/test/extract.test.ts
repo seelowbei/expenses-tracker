@@ -57,6 +57,13 @@ describe("renderSystemPrompt", () => {
     expect(p).toContain('6:19 PM -> "18:19"');
     expect(p).toContain('"txn_time": "HH:MM" | null');
   });
+
+  it("asks for the summary lines below the items, not item lines", () => {
+    const p = renderSystemPrompt(ctx);
+    expect(p).toContain("amounts_seen: every summary line printed below the items");
+    expect(p).toContain("Never item lines.");
+    expect(p).toContain('"amounts_seen": [{ "label": string, "amount": number }]');
+  });
 });
 
 describe("extractReceipt", () => {

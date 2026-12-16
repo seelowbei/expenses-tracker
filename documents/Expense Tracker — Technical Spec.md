@@ -111,6 +111,7 @@ CREATE TABLE receipts (
                                              -- after a failed repair, the fields that did parse (unvalidated), to pre-fill review
   retry_after    TEXT,                       -- ISO-8601 UTC; set when parked for the AI quota (status queued), cleared on re-enqueue
   review_reasons TEXT,                       -- JSON array of post-validation reasons (e.g. ["total_mismatch","repaired"]); set with needs_review
+  prompt_version TEXT,                       -- PROMPT_VERSION that produced raw_extraction (L2a); NULL before Dec 2026
   created_at     TEXT NOT NULL,
   UNIQUE (user_id, sha256)
 );
@@ -282,6 +283,7 @@ Rules:
 - time: HH:MM, 24-hour, the transaction time printed on the receipt (6:19 PM -> "18:19", 01:14 pm -> "13:14", 9:05 AM -> "09:05"). Not printed -> null. Never use a print, opening-hours or validity time.
 - currency: ISO 4217. If no symbol/code, use {{default_currency}}.
 - line_items: one per item line; amount = the line total charged (after quantity), not the unit price. A discount printed inside an item line is already in its amount: one positive item at the price after the discount. A discount, voucher, promo or rebate printed on its own line is its own line item with a NEGATIVE amount. Only list discounts printed on this receipt. Never list subtotal, total, tax, payment or change lines.
+- amounts_seen: every summary line printed below the items (subtotal, discount, voucher, service charge, tax, rounding, total, paid, change), top to bottom, each with its label and amount as printed. Never item lines. None printed -> [].
 - category_slug: exactly one of: {{category_slugs}}. Pick the closest fit; "other" only if none fits.
 - confidence: 0..1, your certainty that merchant, date and total are all correct.
 ```
@@ -302,6 +304,7 @@ const Extraction = z.object({
   payment_method: z.enum(["cash", "card", "ewallet", "bank_transfer", "other"]).nullable(),
   line_items: z.array(z.object({ description: z.string(), amount: z.number() })).max(50),
   category_slug: z.string(),
+  amounts_seen: z.array(z.object({ label: z.string().min(1).max(40), amount: z.number() })).max(12), // L2a
   confidence: z.number().min(0).max(1),
 });
 ```
@@ -313,6 +316,7 @@ const Extraction = z.object({
 - A positive line item whose description names a discount (discount, voucher, coupon, promo, rebate, cashback, "N% off") becomes negative, because the model often drops the printed minus sign. Descriptions that also print a price (`Bento Rice $3.50 (Discount -$1.00)`) are items with the discount already applied and stay positive.
 - Savings counted twice (Dec 16, 2026): some layouts print item prices after their deals and then a savings summary (Kopitiam digital receipts: `$5.31` with `$5.90` struck through, then "Savings from deals -$0.69"), which the model lists as a negative item, so every such receipt failed the line-item check. When the line items add up to neither `total` nor `total - tax` (within half a cent), but the positive items alone do, the negative lines are dropped. `total` never changes, and items that already add up (a full-price receipt with a real discount line) are left alone. On the 12-receipt eval (Dec 16) the Kopitiam receipt moved from `needs_review` to `done`, total and date stayed at 100%, and no other receipt's items were dropped.
 - `total_text` is trimmed and capped at 200 characters; empty or missing becomes `null`. It is a check field, so it never fails an extraction.
+- `amounts_seen` keeps only entries with a non-empty label (trimmed, capped at 40 characters) and a numeric amount (numeric strings are converted), at most 12; missing or not an array becomes `[]`. It never fails an extraction.
 - `payment_method` is mapped to the enum by keyword ("Apple Pay" -> `ewallet`, "VISA" / "NETS" -> `card`, "PayNow" -> `bank_transfer`); any other string becomes `other`, because payment method must never fail an otherwise good extraction.
 - `txn_date` arrives as printed and becomes `YYYY-MM-DD` in code. All-number dates (`DD/MM/YYYY`, `-`, `.`, two-digit years as 20YY) are day-first unless the second number can only be a day (e.g. `11/25/2026`), or year-first when they start with four digits; the first separated date in the string wins, so trailing POS codes are ignored. Month names set the month (`Sep-03-2026`, `October 27, 2026`, `12 Oct 26`). Compact stamps are `DDMMYY`, `YYYYMMDD` or `DDMMYYYY`, alone or first before POS codes (`070726 19221 0204 8889`). Weekdays and times are dropped. Anything else fails the schema and goes to the repair call; the parse error quotes the copied date (max 32 chars) so eval runs show which format to support.
 - Times: `6:19 PM` / `06:19pm` become `18:19`; `18:19:42` drops the seconds. A time that still doesn't parse becomes `null`, because time is optional and must never fail an otherwise good extraction.
@@ -459,7 +463,7 @@ Built in three parts: **L2a** changes the extraction, **L2b** learns rules witho
 - The schema gains `amounts_seen: z.array(z.object({ label: z.string().max(40), amount: z.number() })).max(12)`. The prompt gains one rule: list every summary line printed below the items (subtotal, discount, voucher, service charge, tax, rounding, total, paid, change) with its label and amount as printed; never item lines.
 - Normalisation: missing becomes `[]`, labels are trimmed and capped at 40 characters, entries past 12 are dropped. It never fails an extraction.
 - A `PROMPT_VERSION` constant in `src/agent/` is stored in `receipts.prompt_version`, so L1 can compare prompt versions.
-- Re-run the eval: `amounts_seen` must not lower accuracy. It adds a few dozen output tokens, about 1 neuron per receipt.
+- Re-run the eval: `amounts_seen` must not lower accuracy. Dec 16, 2026 run on the 12-receipt set: total and date 100%, no field worse than the run before it, no repair calls; every receipt returned `amounts_seen` (2–8 lines). Output grew from about 169 to 244 tokens per receipt, so neurons rose from about 14.4 to 17.2 per receipt (about 580 receipts a day on the free cap). Some entries are not money lines (item counts such as `TOTAL QTY`, card lines such as `VISA`); L2b's counts show whether that matters before the prompt is tightened.
 
 **Format.** A receipt's format is `(merchant_key, mime_type, currency)`, computed from the model's extraction, because that is what the next receipt of the format will produce:
 
@@ -553,7 +557,7 @@ ALTER TABLE receipts ADD COLUMN applied_rule_ids TEXT;   -- L2b; JSON array, NUL
 
 **Operator.** A read-only `worker/scripts/format-rules.sql` lists rules with their distinct-user, confirmed and rejected counts, run like the L1 report. Its output contains merchant keys, so unlike L1's it is not pasted into docs. The operator approves a rule by hand (`UPDATE format_rules SET approved_at = ...`), which matters while the beta has few users. A format that keeps failing with its rule applied, or whose corrections are all `other`, becomes an eval case from the operator's own receipts and is fixed for everyone in the prompt or in code.
 
-**Cost.** About 1 neuron per receipt for `amounts_seen`, and no other AI calls. One indexed read per receipt in the consumer (two with L3) and a few writes per reviewed save; D1's free daily allowance leaves ample room at the beta's 5 users.
+**Cost.** About 3 neurons per receipt for `amounts_seen` (measured, L2a), and no other AI calls. One indexed read per receipt in the consumer (two with L3) and a few writes per reviewed save; D1's free daily allowance leaves ample room at the beta's 5 users.
 
 #### L3: quieter checks
 
