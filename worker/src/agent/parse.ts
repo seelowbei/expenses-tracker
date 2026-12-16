@@ -146,9 +146,32 @@ const DISCOUNT_ITEM = /discount|voucher|coupon|promo|rebate|cashback|\d\s*%\s*of
 // already applied, not a discount line.
 const PRICE_IN_TEXT = /\d\.\d{2}\b/;
 
+export const AMOUNTS_SEEN_MAX = 12;
+export const AMOUNT_LABEL_MAX = 40;
+
+/**
+ * Keeps the summary lines that are usable: a non-empty label (trimmed, capped) and a numeric amount.
+ * Anything else is dropped, and entries past the cap are cut: amounts_seen must never fail an extraction.
+ */
+export function normalizeAmountsSeen(raw: unknown): { label: string; amount: number }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { label: string; amount: number }[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { label, amount } = entry as { label?: unknown; amount?: unknown };
+    const n = toNumber(amount);
+    if (typeof label !== "string" || typeof n !== "number" || !Number.isFinite(n)) continue;
+    const text = label.trim().slice(0, AMOUNT_LABEL_MAX).trim();
+    if (text !== "") out.push({ label: text, amount: n });
+    if (out.length === AMOUNTS_SEEN_MAX) break;
+  }
+  return out;
+}
+
 // Mechanical clean-up only: fill omitted nullable keys, coerce numeric strings, upper-case currency,
 // reformat printed dates (spec's day-first rule) and times (24-hour; unreadable -> null),
-// map payment methods to the enum (unknown -> "other"), make discount line items negative.
+// map payment methods to the enum (unknown -> "other"), make discount line items negative,
+// keep only usable amounts_seen entries.
 function normalize(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
   const o: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
@@ -159,6 +182,7 @@ function normalize(raw: unknown): unknown {
   // A check field only: cap it instead of failing the extraction.
   o.total_text = typeof o.total_text === "string" && o.total_text.trim() !== "" ? o.total_text.trim().slice(0, 200) : null;
   o.confidence = toNumber(o.confidence);
+  o.amounts_seen = normalizeAmountsSeen(o.amounts_seen);
   if (typeof o.currency === "string") o.currency = o.currency.trim().toUpperCase();
   if (typeof o.txn_date === "string") o.txn_date = normalizeDate(o.txn_date);
   o.txn_time = normalizeTime(o.txn_time);

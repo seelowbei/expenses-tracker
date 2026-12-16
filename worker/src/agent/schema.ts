@@ -14,6 +14,9 @@ export const Extraction = z.object({
   payment_method: z.enum(["cash", "card", "ewallet", "bank_transfer", "other"]).nullable(),
   line_items: z.array(z.object({ description: z.string(), amount: z.number() })).max(50),
   category_slug: z.string(),
+  // Summary lines below the items (subtotal, discount, tax, total...), as printed. Feeds format rules
+  // (spec, "Learning from corrections", L2a); normalisation caps it so it never fails an extraction.
+  amounts_seen: z.array(z.object({ label: z.string().min(1).max(40), amount: z.number() })).max(12),
   confidence: z.number().min(0).max(1),
 });
 
@@ -31,5 +34,6 @@ export const EXTRACTION_SHAPE = `{
   "payment_method": "cash" | "card" | "ewallet" | "bank_transfer" | "other" | null,
   "line_items": [{ "description": string, "amount": number }],   // max 50, [] if none; discounts negative
   "category_slug": string,
+  "amounts_seen": [{ "label": string, "amount": number }],   // summary lines below the items, max 12, [] if none
   "confidence": number                // 0..1
 }`;

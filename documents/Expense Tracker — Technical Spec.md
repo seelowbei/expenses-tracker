@@ -282,6 +282,7 @@ Rules:
 - time: HH:MM, 24-hour, the transaction time printed on the receipt (6:19 PM -> "18:19", 01:14 pm -> "13:14", 9:05 AM -> "09:05"). Not printed -> null. Never use a print, opening-hours or validity time.
 - currency: ISO 4217. If no symbol/code, use {{default_currency}}.
 - line_items: one per item line; amount = the line total charged (after quantity), not the unit price. A discount printed inside an item line is already in its amount: one positive item at the price after the discount. A discount, voucher, promo or rebate printed on its own line is its own line item with a NEGATIVE amount. Only list discounts printed on this receipt. Never list subtotal, total, tax, payment or change lines.
+- amounts_seen: every summary line printed below the items (subtotal, discount, voucher, service charge, tax, rounding, total, paid, change), top to bottom, each with its label and amount as printed. Never item lines. None printed -> [].
 - category_slug: exactly one of: {{category_slugs}}. Pick the closest fit; "other" only if none fits.
 - confidence: 0..1, your certainty that merchant, date and total are all correct.
 ```
@@ -302,6 +303,7 @@ const Extraction = z.object({
   payment_method: z.enum(["cash", "card", "ewallet", "bank_transfer", "other"]).nullable(),
   line_items: z.array(z.object({ description: z.string(), amount: z.number() })).max(50),
   category_slug: z.string(),
+  amounts_seen: z.array(z.object({ label: z.string().min(1).max(40), amount: z.number() })).max(12), // L2a
   confidence: z.number().min(0).max(1),
 });
 ```
@@ -312,6 +314,7 @@ const Extraction = z.object({
 - Numeric strings become numbers; currency is upper-cased.
 - A positive line item whose description names a discount (discount, voucher, coupon, promo, rebate, cashback, "N% off") becomes negative, because the model often drops the printed minus sign. Descriptions that also print a price (`Bento Rice $3.50 (Discount -$1.00)`) are items with the discount already applied and stay positive.
 - `total_text` is trimmed and capped at 200 characters; empty or missing becomes `null`. It is a check field, so it never fails an extraction.
+- `amounts_seen` keeps only entries with a non-empty label (trimmed, capped at 40 characters) and a numeric amount (numeric strings are converted), at most 12; missing or not an array becomes `[]`. It never fails an extraction.
 - `payment_method` is mapped to the enum by keyword ("Apple Pay" -> `ewallet`, "VISA" / "NETS" -> `card`, "PayNow" -> `bank_transfer`); any other string becomes `other`, because payment method must never fail an otherwise good extraction.
 - `txn_date` arrives as printed and becomes `YYYY-MM-DD` in code. All-number dates (`DD/MM/YYYY`, `-`, `.`, two-digit years as 20YY) are day-first unless the second number can only be a day (e.g. `11/25/2026`), or year-first when they start with four digits; the first separated date in the string wins, so trailing POS codes are ignored. Month names set the month (`Sep-03-2026`, `October 27, 2026`, `12 Oct 26`). Compact stamps are `DDMMYY`, `YYYYMMDD` or `DDMMYYYY`, alone or first before POS codes (`070726 19221 0204 8889`). Weekdays and times are dropped. Anything else fails the schema and goes to the repair call; the parse error quotes the copied date (max 32 chars) so eval runs show which format to support.
 - Times: `6:19 PM` / `06:19pm` become `18:19`; `18:19:42` drops the seconds. A time that still doesn't parse becomes `null`, because time is optional and must never fail an otherwise good extraction.

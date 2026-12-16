@@ -17,6 +17,7 @@ Rules:
 - time: HH:MM, 24-hour, the transaction time printed on the receipt (6:19 PM -> "18:19", 01:14 pm -> "13:14", 9:05 AM -> "09:05"). Not printed -> null. Never use a print, opening-hours or validity time.
 - currency: ISO 4217. If no symbol/code, use {{default_currency}}.
 - line_items: one per item line; amount = the line total charged (after quantity), not the unit price. A discount printed inside an item line is already in its amount: one positive item at the price after the discount. A discount, voucher, promo or rebate printed on its own line is its own line item with a NEGATIVE amount. Only list discounts printed on this receipt. Never list subtotal, total, tax, payment or change lines.
+- amounts_seen: every summary line printed below the items (subtotal, discount, voucher, service charge, tax, rounding, total, paid, change), top to bottom, each with its label and amount as printed. Never item lines. None printed -> [].
 - category_slug: exactly one of: {{category_slugs}}. Pick the closest fit; "other" only if none fits.
 - confidence: 0..1, your certainty that merchant, date and total are all correct.
 Schema:
@@ -60,6 +61,7 @@ const FIELD_HINTS: Record<string, string> = {
   payment_method: 'payment_method must be one of "cash", "card", "ewallet", "bank_transfer", "other", or null.',
   line_items: 'line_items must be an array of {"description": string, "amount": number}, at most 50; [] if none.',
   category_slug: "category_slug must be one of the allowed slugs.",
+  amounts_seen: 'amounts_seen must be an array of {"label": string, "amount": number}, at most 12; [] if none.',
   confidence: "confidence must be a number between 0 and 1.",
 };
 

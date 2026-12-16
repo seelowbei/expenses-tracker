@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractJsonObject, normalizeDate, normalizeTime, parseExtraction } from "../src/agent/parse";
+import { extractJsonObject, normalizeAmountsSeen, normalizeDate, normalizeTime, parseExtraction } from "../src/agent/parse";
 
 describe("normalizeTime", () => {
   it("converts 12-hour times to 24-hour", () => {
@@ -86,6 +86,45 @@ const valid = {
   confidence: 0.92,
 };
 
+describe("normalizeAmountsSeen", () => {
+  it("keeps labelled amounts, trimming labels and coercing numeric strings", () => {
+    expect(normalizeAmountsSeen([
+      { label: " Subtotal ", amount: 12.3 },
+      { label: "Discount", amount: "-1.00" },
+      { label: "Nett Total", amount: 11.3 },
+    ])).toEqual([
+      { label: "Subtotal", amount: 12.3 },
+      { label: "Discount", amount: -1 },
+      { label: "Nett Total", amount: 11.3 },
+    ]);
+  });
+
+  it("drops unusable entries instead of failing", () => {
+    expect(normalizeAmountsSeen([
+      { label: "", amount: 1 },
+      { label: "   ", amount: 1 },
+      { label: "Total", amount: "S$1.00" },
+      { label: "Total", amount: null },
+      { label: 5, amount: 1 },
+      null,
+      "Total 1.00",
+      { label: "Paid", amount: 1 },
+    ])).toEqual([{ label: "Paid", amount: 1 }]);
+  });
+
+  it("returns [] for anything that is not an array", () => {
+    for (const v of [undefined, null, "Total 1.00", { label: "Total", amount: 1 }]) expect(normalizeAmountsSeen(v)).toEqual([]);
+  });
+
+  it("caps labels at 40 characters and keeps at most 12 entries", () => {
+    const long = normalizeAmountsSeen([{ label: "x".repeat(60), amount: 1 }]);
+    expect(long[0]!.label).toHaveLength(40);
+    const many = normalizeAmountsSeen(Array.from({ length: 20 }, (_, i) => ({ label: `Line ${i}`, amount: i })));
+    expect(many).toHaveLength(12);
+    expect(many[11]).toEqual({ label: "Line 11", amount: 11 });
+  });
+});
+
 describe("extractJsonObject", () => {
   it("handles code fences and surrounding prose", () => {
     const text = 'Here you go:\n```json\n{"a": {"b": "}"}}\n```\nThanks';
@@ -112,6 +151,16 @@ describe("parseExtraction", () => {
     const { tax: _t, payment_method: _p, line_items: _l, ...rest } = valid;
     const r = parseExtraction(JSON.stringify({ ...rest, total: "45.20", currency: "sgd", confidence: "0.9" }));
     expect(r.ok && r.value).toMatchObject({ total: 45.2, currency: "SGD", tax: null, payment_method: null, line_items: [] });
+  });
+
+  it("keeps amounts_seen and never fails on a missing or malformed one", () => {
+    const amounts_seen = [{ label: "Subtotal", amount: 12.3 }, { label: "Nett Total", amount: 11.3 }];
+    const kept = parseExtraction(JSON.stringify({ ...valid, amounts_seen }));
+    expect(kept.ok && kept.value.amounts_seen).toEqual(amounts_seen);
+    const missing = parseExtraction(JSON.stringify(valid));
+    expect(missing.ok && missing.value.amounts_seen).toEqual([]);
+    const malformed = parseExtraction(JSON.stringify({ ...valid, amounts_seen: "Subtotal 12.30" }));
+    expect(malformed.ok && malformed.value.amounts_seen).toEqual([]);
   });
 
   it("makes discount line items negative and leaves other items alone", () => {

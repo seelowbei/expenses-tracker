@@ -19,6 +19,7 @@ const base: Extraction = {
     { description: "Kopi", amount: 5 },
   ],
   category_slug: "food-dining",
+  amounts_seen: [],
   confidence: 0.9,
 };
 
