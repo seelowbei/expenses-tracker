@@ -2,7 +2,10 @@
 // Pure orchestration over injected AI, fetch, D1 and clock, so every outcome is testable without Workers AI.
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { applyRules, chooseRules, merchantKey } from "../agent/format";
 import { PROMPT_VERSION } from "../agent/prompt";
+import { postValidate, type LedgerDraft, type ReviewReason } from "../agent/validate";
+import { ruleStatsFor } from "../db/format-rules";
 import { extractReceipt, type AiClient, type ExtractResult, type ReceiptInput } from "../agent/extract";
 import type { AppDeps } from "../app-env";
 import { accessPolicy } from "../auth/access-policy";
@@ -179,12 +182,13 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
       ? { kind: "pdf", bytes }
       : { kind: "image", mimeType: receipt.mimeType === "image/png" ? "image/png" : "image/jpeg", bytes };
   let result: ExtractResult;
+  const today = now().toISOString().slice(0, 10);
   try {
     result = await extractReceipt(deps.ai, input, {
       categorySlugs: categorySlugs(cats),
       defaultCurrency: user.defaultCurrency,
       locale: LOCALE,
-      today: now().toISOString().slice(0, 10),
+      today,
     });
   } catch (e) {
     log("receipt_extract_error", { receiptId: receipt.id, name: (e as Error).name });
@@ -193,7 +197,28 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
 
   // 3. Outcome.
   if (result.ok) {
-    const { draft } = result;
+    // 4. Format rules (spec, "Learning from corrections", L2c): fixes learned from users' corrections, computed from this
+    // receipt's own extraction. A changed receipt always goes to review; raw_extraction keeps the model's output.
+    let draft: LedgerDraft = result.draft;
+    let status = result.status;
+    let reasons: ReviewReason[] = result.reasons;
+    let appliedRuleIds: string[] = [];
+    const key = merchantKey(result.extraction.merchant);
+    if (key) {
+      try {
+        const rules = chooseRules(await ruleStatsFor(db, user.id, { merchantKey: key, mimeType: receipt.mimeType, currency: result.extraction.currency }));
+        const fixed = applyRules(result.extraction, rules, today);
+        if (fixed.applied.length) {
+          draft = postValidate(fixed.extraction, categorySlugs(cats), today).draft;
+          status = "needs_review";
+          reasons = [...reasons, "format_rule_applied"];
+          appliedRuleIds = fixed.applied.map((a) => a.id);
+        }
+      } catch (e) {
+        // Rules are a hint: without them the receipt is saved as the model read it.
+        log("format_rules_error", { receiptId: receipt.id, name: (e as Error).name });
+      }
+    }
     const stamp = now().toISOString();
     const ledger = db
       .insert(ledgerEntries)
@@ -223,11 +248,12 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
       .onConflictDoNothing({ target: ledgerEntries.receiptId }); // redelivery never makes a second entry
     await finish(
       {
-        status: result.status,
+        status,
         error: null,
         rawExtraction: JSON.stringify(result.extraction),
         promptVersion: PROMPT_VERSION,
-        reviewReasons: result.status === "needs_review" ? JSON.stringify(result.reasons) : null,
+        reviewReasons: status === "needs_review" ? JSON.stringify(reasons) : null,
+        appliedRuleIds: appliedRuleIds.length ? JSON.stringify(appliedRuleIds) : null,
       },
       { result, ledger },
     );

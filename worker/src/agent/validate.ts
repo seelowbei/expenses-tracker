@@ -15,7 +15,8 @@ export type ReviewReason =
   | "total_mismatch"
   | "total_unverified"
   | "total_is_subtotal"
-  | "repaired";
+  | "repaired"
+  | "format_rule_applied"; // a format rule changed a field (L2c); set by the consumer, not here
 
 export interface LedgerDraft {
   merchant: string;
