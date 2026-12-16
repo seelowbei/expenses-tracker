@@ -117,4 +117,5 @@ Run typecheck and the relevant tests before calling a change done.
 ## Spec revisions not yet in code
 
 - **Nov 10, 2026 (M2, decided):** the resumable upload for files over 5 MB is deferred past the beta (until then `413 file_too_large`).
+- **Dec 16, 2026 (proposed, not decided):** learning from corrections (spec, "Learning from corrections"): L1 correction report, L2 per-user merchant memory, L3 per-merchant suppression of soft review reasons. Build nothing until the user decides; L3 would relax the post-validation hard constraint above.
 - **Nov 10, 2026 (decided), M4 part:** after "invalid LLM JSON twice" the receipt is `needs_review` with `error='invalid_output'` and the parsed fields in `raw_extraction` (done in M3). The pre-filled review form and creating the entry on save (`source='ai_edited'`) are M4 work.

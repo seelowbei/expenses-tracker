@@ -424,6 +424,58 @@ The sign-in page and the terms say that accounts and daily uploads are limited, 
 
 **Google projects.** Production keeps the current project, because `drive.file` access belongs to the project and moving it would lose existing receipt files. Staging and local use a second project whose consent screen stays in Testing.
 
+### Learning from corrections (December 16, 2026, proposed)
+
+Status: proposed, not decided. Nothing here is in code. Build in this order, each step only after the one before is merged: L1 measures, L2 and L3 act on what it shows. The model, prompt and the one-call-plus-repair rule do not change. All learning is per user, in code and D1, applied after the model call. No receipt content goes anywhere new.
+
+What review costs today: a receipt goes to review when any post-validation check fails. A wrong category never sends a receipt to review (only an unknown slug does), so the user fixes it later in the ledger. L2 reduces those edits; L3 reduces review count.
+
+**L1: correction report.** One read-only SQL file, `worker/scripts/correction-report.sql`, run by the operator against a database (`wrangler d1 execute <db> --remote --file ...`; agents never run it). It returns aggregate counts only: no merchants, amounts, emails or user IDs, so its output can be pasted into a doc.
+
+- **Population:** entries with a `receipt_id`, `source` `ai` or `ai_edited`, non-null `reviewed_at`, whose receipt has `raw_extraction`. Receipts with `error='invalid_output'` count separately (their partial extraction is not comparable). Deleted entries are lost and are not counted; the report says so.
+- **Per field:** edit rate for merchant (case-insensitive, trimmed), `txn_date`, `txn_time`, currency, total, tax and category, comparing `raw_extraction` with the entry. Amounts in `raw_extraction` are major units: the report converts them with the exponents in `src/agent/money.ts` (a `CASE` over the overrides, else 2). Category compares the slug in `raw_extraction` with the entry's category slug.
+- **Per review reason** (from `receipts.review_reasons` via `json_each`): reviewed count, and the share where total, date and currency were all unchanged. That share is how often the flag was unnecessary for the fields it protects. Merchant, category and notes edits do not count against a flag: no check looks at them.
+- **Overall:** share of reviewed receipts that went to review, share with any field edited, and the same for receipts with no review reason (missed errors).
+- **After L2/L3 ship:** the same counts split by `receipts.memory_fields` and `receipts.suppressed_reasons` (below), so the report shows whether memory and suppression were right.
+
+L1 adds no migration and no route. A unit test runs the SQL against seeded entries in workerd so the report cannot silently break when the schema grows.
+
+**L2: merchant memory.** A per-user table remembers, for each merchant as the model reads it, the category and spelling the user keeps.
+
+```sql
+CREATE TABLE merchant_memory (
+  user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  merchant_key    TEXT NOT NULL,            -- merchantKey(extracted merchant)
+  merchant        TEXT NOT NULL,            -- the name the user last saved, max 120
+  category_id     TEXT NOT NULL REFERENCES categories(id),
+  confirmations   INTEGER NOT NULL,         -- consecutive reviewed saves with this category
+  reason_streaks  TEXT,                     -- JSON {reason: count}, L3 only
+  updated_at      TEXT NOT NULL,
+  PRIMARY KEY (user_id, merchant_key)
+);
+ALTER TABLE receipts ADD COLUMN memory_fields TEXT;      -- JSON array, e.g. ["category","merchant"]; NULL if none applied
+ALTER TABLE receipts ADD COLUMN suppressed_reasons TEXT; -- JSON array of reasons L3 dropped; NULL if none
+```
+
+- **Key.** `merchantKey()` is a pure function in `src/agent/`, with unit tests: NFKC, lowercase, drop a trailing parenthesised part (`Kopitiam (Bedok)`), keep only Unicode letters, digits and spaces, drop words that are all digits or start with `#`, drop a trailing company suffix (`pte ltd`, `ltd`, `sdn bhd`, `inc`, `llc`, `co`), collapse spaces, cap at 80 characters. An empty key stores and applies nothing. It is always computed from the merchant the **model** read (`raw_extraction.merchant`), not the name the user saved, because the next extraction produces the model's spelling.
+- **Learning.** After a successful reviewed save of an entry with a receipt and `source` `ai` or `ai_edited` (`PATCH /api/ledger/:id`, and `POST /api/receipts/:id/review` for `invalid_output` receipts with a parsed merchant), upsert the user's row for that key: `merchant` = the saved name, and if the saved category equals the stored one, `confirmations + 1`, otherwise the new category with `confirmations = 1`. Manual, recurring and failed-receipt entries teach nothing. The upsert runs after the save's batch, best effort: a failure is logged (receipt ID and error code only) and never fails the save. Memory is a hint, so a lost update costs one extra edit later.
+- **Applying.** In the queue consumer, after post-validation and before the ledger insert, read the row for `merchantKey(draft.merchant)` (one indexed D1 read). When `confirmations >= 2` (constant `MEMORY_MIN_CONFIRMATIONS`; two agreeing saves, so one work lunch filed as Business does not move a café there for good), use its `category_id`, and its `merchant` if different. If memory supplies the category, `unknown_category` is dropped from the reasons. Record the fields used in `receipts.memory_fields`. `raw_extraction` stays the model's output, so L1 keeps measuring the model.
+- **Safety.** Only the user's own saves write memory; receipt content can only choose which row is read, and every query filters by the session or receipt `user_id`. Categories cannot be deleted (M4.4), so the foreign key holds; a category no longer visible to the user is ignored at apply time. Merchant names are personal data like ledger rows: deleted with the account, never logged. Ask for the hosted privacy policy to mention that the app remembers merchant categories from edits.
+- **UI.** The editor shows "Category remembered from your earlier edits" when `memory_fields` includes `category`; the detail DTO gains `memory_fields`. Forgetting a merchant, or all memory, is later, not planned yet.
+
+**L3: quieter checks for known merchants.** Build only if L1 shows a soft reason that was unnecessary in at least 70% of at least 20 reviewed receipts.
+
+- **Soft reasons** can be suppressed: `total_unverified`, `line_items_mismatch` (only when the receipt has no `total_*` reason, so the total itself was verified) and `low_confidence`. **Hard reasons** never are: `total_mismatch`, `total_is_subtotal`, `invalid_date`, `date_out_of_range`, `invalid_currency`, `repaired`. `unknown_category` is handled by L2.
+- **Learning.** On the same reviewed saves as L2, if the receipt had review reasons: when total, date and currency equal `raw_extraction`, add 1 to each of its soft reasons in `reason_streaks`; when any of them differs, reset every reason it had to 0. Any later save of an entry whose receipt has `suppressed_reasons` and changes total, date or currency also resets those reasons, so one missed error ends the suppression.
+- **Applying.** After L2, drop each soft reason whose streak for this merchant is at least 3 (constant). If no reasons remain, the receipt is `done`. Dropped reasons go in `receipts.suppressed_reasons`; `review_reasons` keeps only those that still apply.
+- This changes the routing rule in "Post-validation rules": a failed soft check no longer always forces `needs_review` for that user's known merchants. AGENTS.md's hard constraint on post-validation is updated when L3 is decided.
+
+**Migrations.** Additive: the `merchant_memory` table, `receipts.memory_fields` and `receipts.suppressed_reasons`. One migration, shipped with L2 (L3 uses `reason_streaks` and `suppressed_reasons` from it).
+
+**Cost.** No AI calls or neurons. L2/L3 add one indexed read in the consumer and one upsert per reviewed save; D1's free daily writes leave ample room at the beta's 5 users.
+
+**Open questions.** Whether two confirmations and a streak of three are right: set from L1's numbers, then re-check with the post-L2 report. Whether payment method should be remembered too (it varies per visit, so not in L2).
+
 ### Manual and recurring entries (December 8, 2026)
 
 Some spending has no receipt or invoice: insurance premiums and other direct debits taken from a bank account each month, cash spending, lost receipts. These entries have no receipt, so `receipt_id` is NULL. They make no Drive or AI calls and use no daily slot. Two parts, built in this order: manual entries, then recurring rules.
