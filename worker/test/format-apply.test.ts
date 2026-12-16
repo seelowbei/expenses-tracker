@@ -111,6 +111,9 @@ describe("quieting soft review reasons (L3)", () => {
     await streak(me.id, "total_unverified", 3);
     const { row } = await process(me.id, reply({ total_text: null }));
     expect(row).toMatchObject({ status: "done", reviewReasons: null, suppressedReasons: '["total_unverified"]' });
+    const { entry } = await process(me.id, reply({ total_text: null, total: 13 }));
+    const res = await requestWithEnv(makeApp().app, {})(`/api/ledger/${entry.id}`, { headers: { Cookie: me.cookie } });
+    expect((await res.json<{ entry: { suppressed_reasons: unknown } }>()).entry.suppressed_reasons).toEqual(["total_unverified"]);
   });
 
   it("keeps a soft reason below the streak, another user's streak, and every hard reason", async () => {
