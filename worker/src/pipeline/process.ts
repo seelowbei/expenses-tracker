@@ -2,10 +2,11 @@
 // Pure orchestration over injected AI, fetch, D1 and clock, so every outcome is testable without Workers AI.
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { applyRules, chooseRules, merchantKey } from "../agent/format";
+import { applyRules, chooseRules, merchantKey, quietReasons, softReasons } from "../agent/format";
 import { PROMPT_VERSION } from "../agent/prompt";
 import { postValidate, type LedgerDraft, type ReviewReason } from "../agent/validate";
 import { ruleStatsFor } from "../db/format-rules";
+import { streaksFor } from "../db/review-streaks";
 import { extractReceipt, type AiClient, type ExtractResult, type ReceiptInput } from "../agent/extract";
 import type { AppDeps } from "../app-env";
 import { accessPolicy } from "../auth/access-policy";
@@ -204,9 +205,10 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
     let reasons: ReviewReason[] = result.reasons;
     let appliedRuleIds: string[] = [];
     const key = merchantKey(result.extraction.merchant);
+    const format = { merchantKey: key, mimeType: receipt.mimeType, currency: result.extraction.currency };
     if (key) {
       try {
-        const rules = chooseRules(await ruleStatsFor(db, user.id, { merchantKey: key, mimeType: receipt.mimeType, currency: result.extraction.currency }));
+        const rules = chooseRules(await ruleStatsFor(db, user.id, format));
         const fixed = applyRules(result.extraction, rules, today);
         if (fixed.applied.length) {
           draft = postValidate(fixed.extraction, categorySlugs(cats), today).draft;
@@ -217,6 +219,22 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
       } catch (e) {
         // Rules are a hint: without them the receipt is saved as the model read it.
         log("format_rules_error", { receiptId: receipt.id, name: (e as Error).name });
+      }
+    }
+    // 5. Quieter checks (L3): soft reasons this user's own reviews of the format showed to be unnecessary are dropped.
+    // Hard reasons, format_rule_applied included, always stay.
+    let suppressed: ReviewReason[] = [];
+    if (key && softReasons(reasons).length) {
+      try {
+        const quiet = quietReasons(reasons, await streaksFor(db, user.id, format));
+        if (quiet.suppressed.length) {
+          suppressed = quiet.suppressed;
+          reasons = quiet.kept;
+          if (!reasons.length) status = "done";
+        }
+      } catch (e) {
+        // Without streaks the receipt keeps every flag.
+        log("review_streaks_error", { receiptId: receipt.id, name: (e as Error).name });
       }
     }
     const stamp = now().toISOString();
@@ -254,6 +272,7 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
         promptVersion: PROMPT_VERSION,
         reviewReasons: status === "needs_review" ? JSON.stringify(reasons) : null,
         appliedRuleIds: appliedRuleIds.length ? JSON.stringify(appliedRuleIds) : null,
+        suppressedReasons: suppressed.length ? JSON.stringify(suppressed) : null,
       },
       { result, ledger },
     );

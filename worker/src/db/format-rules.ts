@@ -39,7 +39,7 @@ export interface ReviewOutcome {
 const MAX_STORED_EXTRACTION = 65536;
 const NOTHING: ReviewOutcome = { corrections: [], confirmed: [], rejected: [] };
 
-function storedExtraction(raw: string | null): Extraction | null {
+export function storedExtraction(raw: string | null): Extraction | null {
   if (!raw || raw.length > MAX_STORED_EXTRACTION) return null;
   try {
     // Extractions stored before L2a have no amounts_seen: they still teach date, tax and currency corrections.
