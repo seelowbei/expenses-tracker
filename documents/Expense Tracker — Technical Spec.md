@@ -113,6 +113,7 @@ CREATE TABLE receipts (
   review_reasons TEXT,                       -- JSON array of post-validation reasons (e.g. ["total_mismatch","repaired"]); set with needs_review
   prompt_version TEXT,                       -- PROMPT_VERSION that produced raw_extraction (L2a); NULL before Dec 2026
   applied_rule_ids TEXT,                     -- JSON array of format rule IDs applied (L2c); tables in "Learning from corrections"
+  suppressed_reasons TEXT,                   -- JSON array of soft review reasons L3 quieted; NULL if none
   created_at     TEXT NOT NULL,
   UNIQUE (user_id, sha256)
 );
@@ -585,8 +586,8 @@ CREATE TABLE review_reason_streaks (
 ALTER TABLE receipts ADD COLUMN suppressed_reasons TEXT;   -- JSON array of reasons L3 dropped; NULL if none
 ```
 
-- **Learning.** On the same saves as L2b (the save that first sets `reviewed_at`), for a receipt with a format and soft review reasons: when total, date and currency equal `raw_extraction`, add 1 to each soft reason's streak; when any of them differs, reset every soft reason the receipt had to 0. Any later save that changes total, date or currency on an entry whose receipt has `suppressed_reasons` resets those reasons to 0, so one missed error ends the suppression. Best effort, like L2b.
-- **Applying.** In the queue consumer, after L2c, drop each soft reason whose streak for this user and format is at least 3 (`REVIEW_STREAK_MIN`). If no reasons remain, the receipt is `done`. Dropped reasons go in `receipts.suppressed_reasons`; `review_reasons` keeps only those that still apply.
+- **Learning.** On the same saves as L2b (the save that first sets `reviewed_at`, also for a `done` receipt the user opens and confirms), for a receipt with a format and soft reasons, raised or quieted: when total, date and currency equal `raw_extraction`, add 1 to each soft reason's streak; when any of them differs, reset every soft reason the receipt had to 0. Any later save that changes total, date or currency on an entry whose receipt has `suppressed_reasons` resets those reasons to 0, so one missed error ends the suppression. Best effort, like L2b.
+- **Applying.** In the queue consumer, after L2c, drop each soft reason whose streak for this user and format is at least 3 (`REVIEW_STREAK_MIN`). If no reasons remain, the receipt is `done`. If the streak read fails, every reason stays. Dropped reasons go in `receipts.suppressed_reasons`; `review_reasons` keeps only those that still apply.
 - **UI.** The editor of a `done` receipt with `suppressed_reasons` says "Not flagged: this check was right on your earlier receipts of this format", so the user knows a check was skipped.
 - This changes the routing rule in "Post-validation rules": a failed soft check no longer always forces `needs_review` for a user's known formats. The 3-review streak is a starting value; L1's per-reason counts, split by `suppressed_reasons`, show whether it needs raising.
 

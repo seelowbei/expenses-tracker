@@ -45,6 +45,8 @@ export interface LedgerDetail extends LedgerSummary {
   review_reasons: string[] | null;
   /** Fields a format rule changed, with the model's own reading in stored form (L2c). Empty when none. */
   rule_changes: RuleChange[];
+  /** Soft review reasons not raised because the user's own reviews of this format showed them unnecessary (L3). */
+  suppressed_reasons: string[] | null;
 }
 export type RuleChange =
   | { field: "txn_date"; extracted: string }

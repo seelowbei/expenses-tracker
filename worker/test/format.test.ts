@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRules, chooseRules, classifyCorrection, fixValue, labelSignature, merchantKey, normaliseLabel, ruleField, type CorrectionKind, type RuleStats, type SavedFields } from "../src/agent/format";
+import { applyRules, chooseRules, classifyCorrection, quietReasons, REVIEW_STREAK_MIN, savedAsExtracted, softReasons, fixValue, labelSignature, merchantKey, normaliseLabel, ruleField, type CorrectionKind, type RuleStats, type SavedFields } from "../src/agent/format";
 import type { Extraction } from "../src/agent/schema";
 
 describe("merchantKey", () => {
@@ -187,5 +187,30 @@ describe("chooseRules", () => {
   it("picks one rule per field, in date, total, currency order", () => {
     const on = { teachingUsers: 2, teaching: 2 };
     expect(ids([stats("c", "currency_wrong", on), stats("t", "total_tax_removed", on), stats("d", "date_day_month_swapped", on)])).toEqual(["d", "t", "c"]);
+  });
+});
+
+describe("quieter checks", () => {
+  it("treats only soft reasons as quietable, line items only when the total was checked", () => {
+    expect(softReasons(["low_confidence", "total_unverified", "repaired"])).toEqual(["total_unverified", "low_confidence"]);
+    expect(softReasons(["line_items_mismatch"])).toEqual(["line_items_mismatch"]);
+    expect(softReasons(["line_items_mismatch", "total_mismatch"])).toEqual([]);
+    expect(softReasons(["format_rule_applied", "invalid_date"])).toEqual([]);
+  });
+
+  it("quiets a soft reason once its streak reaches REVIEW_STREAK_MIN", () => {
+    const streaks = new Map([["total_unverified", REVIEW_STREAK_MIN], ["low_confidence", REVIEW_STREAK_MIN - 1], ["repaired", 9]]);
+    expect(quietReasons(["total_unverified", "low_confidence", "repaired"], streaks)).toEqual({ kept: ["low_confidence", "repaired"], suppressed: ["total_unverified"] });
+    expect(quietReasons(["line_items_mismatch", "total_is_subtotal"], new Map([["line_items_mismatch", 5]]))).toEqual({ kept: ["line_items_mismatch", "total_is_subtotal"], suppressed: [] });
+  });
+
+  it("compares the saved total, date and currency with the extraction", () => {
+    const x: Extraction = { merchant: "Kopitiam", txn_date: "2026-12-01", txn_time: null, currency: "SGD", total: 12.3, total_text: null, tax: null,
+      payment_method: null, line_items: [], category_slug: "food-dining", confidence: 1, amounts_seen: [] };
+    const saved = { txn_date: "2026-12-01", currency: "SGD", total_minor: 1230, tax_minor: 99 };
+    expect(savedAsExtracted(x, saved)).toBe(true);
+    expect(savedAsExtracted(x, { ...saved, total_minor: 1231 })).toBe(false);
+    expect(savedAsExtracted(x, { ...saved, txn_date: "2026-01-12" })).toBe(false);
+    expect(savedAsExtracted(x, { ...saved, currency: "MYR" })).toBe(false);
   });
 });

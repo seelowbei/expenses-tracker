@@ -1,7 +1,7 @@
 // Drizzle schema for D1. Mirrors "Data model (D1)" in the technical spec; keep them in sync.
 // Migrations are generated from this file (`pnpm db:generate`) and must stay additive.
 import { sql } from "drizzle-orm";
-import { CORRECTION_KINDS } from "../agent/format";
+import { CORRECTION_KINDS, SOFT_REASONS } from "../agent/format";
 import { check, index, integer, primaryKey, real, sqliteTable, text, unique, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
@@ -64,6 +64,7 @@ export const receipts = sqliteTable(
     reviewReasons: text("review_reasons"), // JSON array of ReviewReason, set with needs_review (M3)
     promptVersion: text("prompt_version"), // PROMPT_VERSION of the extraction in raw_extraction (L2a)
     appliedRuleIds: text("applied_rule_ids"), // JSON array of format rule IDs applied to this receipt (L2c); NULL if none
+    suppressedReasons: text("suppressed_reasons"), // JSON array of soft reasons L3 quieted for this receipt; NULL if none
     createdAt: text("created_at").notNull(),
   },
   (t) => [unique().on(t.userId, t.sha256), index("idx_receipts_user_status").on(t.userId, t.status)],
@@ -249,6 +250,24 @@ export const formatRuleContributions = sqliteTable(
     index("idx_format_rule_contributions_user").on(t.userId),
     index("idx_format_rule_contributions_receipt").on(t.receiptId),
   ],
+);
+
+/**
+ * L3: per user and receipt format, how many first reviews in a row a soft review reason was unnecessary (the user
+ * kept the model's total, date and currency). Reset to 0 when the user corrects one of them.
+ */
+export const reviewReasonStreaks = sqliteTable(
+  "review_reason_streaks",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    merchantKey: text("merchant_key").notNull(),
+    mimeType: text("mime_type").notNull(),
+    currency: text("currency").notNull(),
+    reason: text("reason", { enum: SOFT_REASONS }).notNull(),
+    streak: integer("streak").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.merchantKey, t.mimeType, t.currency, t.reason] })],
 );
 
 export type User = typeof users.$inferSelect;

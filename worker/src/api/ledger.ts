@@ -12,6 +12,7 @@ import { createManualEntry } from "../db/recurring";
 import { deleteLedgerEntry } from "../db/ledger-delete";
 import { saveLedgerEntry } from "../db/ledger-write";
 import { learnFromReview } from "../db/format-rules";
+import { learnReviewStreaks, resetQuietedStreaks } from "../db/review-streaks";
 import { accessPolicy } from "../auth/access-policy";
 import { log } from "../lib/log";
 import { ledgerCursor, parseLedgerQuery } from "./ledger-query";
@@ -59,12 +60,21 @@ ledgerRoutes.patch("/:id", async (c) => {
   const parsed = LedgerPatch.safeParse(read.body);
   if (!parsed.success) return c.json({ error: "invalid_body", fields: [...new Set(parsed.error.issues.map((i) => i.path.join(".")))] }, 400);
   const user = c.var.user;
-  const result = await saveLedgerEntry(c.var.db, user.id, c.req.param("id"), parsed.data, async ({ receipt, saved }) => {
-    // Best effort: the entry is saved; a lost lesson only means a rule learns one receipt later.
+  const result = await saveLedgerEntry(c.var.db, user.id, c.req.param("id"), parsed.data, async ({ receipt, saved, firstReview, coreChanged }) => {
+    // Best effort: the entry is saved; a lost lesson only means a rule or a streak learns one receipt later.
+    const now = new Date();
+    if (firstReview) {
+      try {
+        await learnFromReview(c.var.db, { userId: user.id, isOwner: accessPolicy(c.env, c.var.db).isOwner(user.email), receipt, saved, now });
+      } catch (e) {
+        log("format_learning_failed", { receiptId: receipt.id, code: e instanceof Error ? e.name : "unknown" });
+      }
+    }
     try {
-      await learnFromReview(c.var.db, { userId: user.id, isOwner: accessPolicy(c.env, c.var.db).isOwner(user.email), receipt, saved, now: new Date() });
+      if (firstReview) await learnReviewStreaks(c.var.db, { userId: user.id, receipt, saved, now });
+      else if (coreChanged) await resetQuietedStreaks(c.var.db, user.id, receipt, now);
     } catch (e) {
-      log("format_learning_failed", { receiptId: receipt.id, code: e instanceof Error ? e.name : "unknown" });
+      log("review_streaks_failed", { receiptId: receipt.id, code: e instanceof Error ? e.name : "unknown" });
     }
   });
   if (result === "not_found") return c.json({ error: result }, 404);

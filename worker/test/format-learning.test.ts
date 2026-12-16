@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { Extraction } from "../src/agent/schema";
-import { formatRuleContributions, formatRules, ledgerEntries, receipts } from "../src/db/schema";
+import { formatRuleContributions, formatRules, ledgerEntries, receipts, reviewReasonStreaks } from "../src/db/schema";
 import { db, makeApp, ORIGIN, requestWithEnv, seedUser } from "./helpers";
 
 const stamp = "2026-12-16T00:00:00.000Z";
@@ -12,10 +12,11 @@ const extraction: Extraction = {
   amounts_seen: [{ label: "Subtotal", amount: 12.3 }, { label: "Nett Total:", amount: 13.53 }],
 };
 
-async function entry(user: { id: string }, raw: unknown = extraction, opts: { source?: "ai" | "manual"; reviewedAt?: string | null; applied?: string[]; totalMinor?: number } = {}) {
+async function entry(user: { id: string }, raw: unknown = extraction, opts: { source?: "ai" | "manual"; reviewedAt?: string | null; applied?: string[]; totalMinor?: number; reasons?: string[]; suppressed?: string[] } = {}) {
   const id = crypto.randomUUID();
   await db().insert(receipts).values({ id, userId: user.id, mimeType: "image/jpeg", sizeBytes: 10, sha256: id, status: "needs_review",
-    rawExtraction: typeof raw === "string" ? raw : JSON.stringify(raw), appliedRuleIds: opts.applied ? JSON.stringify(opts.applied) : null, createdAt: stamp });
+    rawExtraction: typeof raw === "string" ? raw : JSON.stringify(raw), appliedRuleIds: opts.applied ? JSON.stringify(opts.applied) : null,
+    reviewReasons: opts.reasons ? JSON.stringify(opts.reasons) : null, suppressedReasons: opts.suppressed ? JSON.stringify(opts.suppressed) : null, createdAt: stamp });
   await db().insert(ledgerEntries).values({ id, userId: user.id, receiptId: id, categoryId: "sys_other", merchant: "Kopitiam", txnDate: "2026-03-11",
     currency: "SGD", totalMinor: opts.totalMinor ?? 1230, taxMinor: 102, source: opts.source ?? "ai", reviewedAt: opts.reviewedAt ?? null, createdAt: stamp, updatedAt: stamp });
   return id;
@@ -146,3 +147,42 @@ describe("judging the rules applied to a receipt (L2c)", () => {
     expect(await disabled()).not.toBeNull();
   });
 });
+
+describe("review reason streaks (L3)", () => {
+  const streaks = async () => Object.fromEntries((await db().select().from(reviewReasonStreaks)).map((r) => [`${r.merchantKey}/${r.reason}`, r.streak]));
+
+  it("counts a first review that kept the model's total, date and currency, for each soft reason", async () => {
+    const { user, patch } = await setup();
+    const reasons = ["total_is_subtotal", "low_confidence", "line_items_mismatch"];
+    await patch(await entry(user, extraction, { reasons }), { confirm_review: true });
+    await patch(await entry(user, extraction, { reasons }), { notes: "lunch" });
+    // line_items_mismatch is not counted next to a total reason; total_is_subtotal is hard.
+    expect(await streaks()).toEqual({ "kopitiam/low_confidence": 2 });
+  });
+
+  it("resets the streak when the review changed the total, date or currency", async () => {
+    const { user, patch } = await setup();
+    await patch(await entry(user, extraction, { reasons: ["total_unverified"] }), { confirm_review: true });
+    await patch(await entry(user, extraction, { reasons: ["total_unverified"] }), { txn_date: "2026-11-03" });
+    expect(await streaks()).toEqual({ "kopitiam/total_unverified": 0 });
+  });
+
+  it("counts quieted reasons too, and resets them when a later save changes the total", async () => {
+    const { user, patch } = await setup();
+    const id = await entry(user, extraction, { suppressed: ["total_unverified"] });
+    await patch(id, { confirm_review: true });
+    expect(await streaks()).toEqual({ "kopitiam/total_unverified": 1 });
+    await patch(id, { notes: "no change to the total" });
+    expect(await streaks()).toEqual({ "kopitiam/total_unverified": 1 });
+    await patch(id, { total_minor: 1353 });
+    expect(await streaks()).toEqual({ "kopitiam/total_unverified": 0 });
+  });
+
+  it("learns nothing from a receipt with no soft reason or no readable extraction", async () => {
+    const { user, patch } = await setup();
+    await patch(await entry(user, extraction, { reasons: ["repaired"] }), { confirm_review: true });
+    await patch(await entry(user, "{", { reasons: ["total_unverified"] }), { confirm_review: true });
+    expect(await streaks()).toEqual({});
+  });
+});
+

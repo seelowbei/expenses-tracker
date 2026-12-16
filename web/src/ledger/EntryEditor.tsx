@@ -260,6 +260,9 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
             {changes.length > 0 && <p className="pt-2">A known fix for this receipt format changed the fields marked below. Check them against the receipt.</p>}
             <p className="pb-1 pt-2">{reasons.map((r) => r.replaceAll("_", " ")).join(", ")}. Retained as history after review.</p>
           </details>}
+          {!pending && !!base?.suppressed_reasons?.length && <p className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-400">
+            Not flagged: this check was right on your earlier receipts of this format ({base.suppressed_reasons.map((r) => r.replaceAll("_", " ")).join(", ")}).
+          </p>}
           {message && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{message}</p>}
           {mustReload && <div className="space-y-3 rounded-md border border-amber-400 p-3 text-sm">
             {latest ? <>

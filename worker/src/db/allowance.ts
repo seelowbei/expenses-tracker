@@ -57,7 +57,7 @@ export async function startUpload(db: Db, userId: string, file: UploadFile, limi
   const [inserted, [existing], [user]] = await db.batch([
     // Raw SELECT: Drizzle needs a table to select from. Columns follow the schema order.
     db.insert(receipts)
-      .select(sql`SELECT ${crypto.randomUUID()}, ${userId}, NULL, NULL, ${file.mimeType}, ${file.sizeBytes}, ${file.sha256}, 'uploading', 0, NULL, NULL, NULL, NULL, NULL, NULL, ${now.toISOString()} WHERE ${and(exists(account(db, userId)), slotLeft(db, userId, limit, now))}`)
+      .select(sql`SELECT ${crypto.randomUUID()}, ${userId}, NULL, NULL, ${file.mimeType}, ${file.sizeBytes}, ${file.sha256}, 'uploading', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ${now.toISOString()} WHERE ${and(exists(account(db, userId)), slotLeft(db, userId, limit, now))}`)
       .onConflictDoNothing({ target: [receipts.userId, receipts.sha256] })
       .returning(),
     db.select({ id: receipts.id }).from(receipts).where(and(eq(receipts.userId, userId), eq(receipts.sha256, file.sha256))),

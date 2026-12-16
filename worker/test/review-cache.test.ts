@@ -10,7 +10,7 @@ type Receipt = typeof receipt;
 const entry: LedgerDetail = { id: "e", receipt_id: "r", receipt_status: "done", category_id: "sys_other", category_name: "Other",
   merchant: "Synthetic", txn_date: "2026-11-17", txn_time: null, currency: "SGD", total_minor: 100,
   drive_link: null, tax_minor: null, payment_method: null, line_items: null, notes: null, source: "ai", recurring_id: null,
-  confidence: 1, created_at: receipt.createdAt, updated_at: receipt.createdAt, reviewed_at: receipt.createdAt, review_reasons: receipt.reviewReasons, rule_changes: [] };
+  confidence: 1, created_at: receipt.createdAt, updated_at: receipt.createdAt, reviewed_at: receipt.createdAt, review_reasons: receipt.reviewReasons, rule_changes: [], suppressed_reasons: null };
 
 describe("confirmed review cache update", () => {
   it("updates the matching recent receipt immediately, preserves warnings, and isolates accounts", async () => {

@@ -89,6 +89,7 @@ export function readLedgerDetail(db: Db, userId: string, id: string) {
     confidence: ledger.confidence, created_at: ledger.createdAt, updated_at: ledger.updatedAt, reviewed_at: ledger.reviewedAt,
     review_reasons_json: receipts.reviewReasons,
     raw_extraction_json: receipts.rawExtraction, applied_rule_ids_json: receipts.appliedRuleIds,
+    suppressed_reasons_json: receipts.suppressedReasons,
   }).from(ledger).innerJoin(categories, categoryJoin(userId)).leftJoin(receipts, receiptJoin(userId))
     .where(and(eq(ledger.userId, userId), eq(ledger.id, id))).get();
 }

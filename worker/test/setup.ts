@@ -19,4 +19,5 @@ await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 afterEach(async () => {
   await env.DB.exec("DELETE FROM blocked_emails");
   await env.DB.exec("DELETE FROM format_rules");
+  await env.DB.exec("DELETE FROM review_reason_streaks");
 });

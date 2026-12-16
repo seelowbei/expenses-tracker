@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { AiClient } from "../src/agent/extract";
-import { formatRuleContributions, formatRules, ledgerEntries, receipts } from "../src/db/schema";
+import { formatRuleContributions, formatRules, ledgerEntries, receipts, reviewReasonStreaks } from "../src/db/schema";
 import { cacheAccessToken } from "../src/drive/access";
 import { processReceipt } from "../src/pipeline/process";
 import { bindings, db, downloadUrl, fakeGoogle, makeApp, requestWithEnv, seedUser } from "./helpers";
@@ -101,3 +101,36 @@ describe("applying format rules", () => {
     expect((await res.json<{ entry: { rule_changes: unknown } }>()).entry.rule_changes).toEqual([]);
   });
 });
+
+describe("quieting soft review reasons (L3)", () => {
+  const streak = (userId: string, reason: "total_unverified" | "low_confidence" | "line_items_mismatch", n: number) =>
+    db().insert(reviewReasonStreaks).values({ userId, merchantKey: "lantern lane cafe", mimeType: "image/jpeg", currency: "SGD", reason, streak: n, updatedAt: stamp });
+
+  it("drops a soft reason after 3 unnecessary flags and saves the receipt as done", async () => {
+    const me = await seedUser();
+    await streak(me.id, "total_unverified", 3);
+    const { row } = await process(me.id, reply({ total_text: null }));
+    expect(row).toMatchObject({ status: "done", reviewReasons: null, suppressedReasons: '["total_unverified"]' });
+    const { entry } = await process(me.id, reply({ total_text: null, total: 13 }));
+    const res = await requestWithEnv(makeApp().app, {})(`/api/ledger/${entry.id}`, { headers: { Cookie: me.cookie } });
+    expect((await res.json<{ entry: { suppressed_reasons: unknown } }>()).entry.suppressed_reasons).toEqual(["total_unverified"]);
+  });
+
+  it("keeps a soft reason below the streak, another user's streak, and every hard reason", async () => {
+    const [me, other] = [await seedUser(), await seedUser({ email: "b@example.com" })];
+    await streak(me.id, "total_unverified", 2);
+    await streak(other.id, "low_confidence", 9);
+    const { row } = await process(me.id, reply({ total_text: null, confidence: 0.5 }));
+    expect(row).toMatchObject({ status: "needs_review", suppressedReasons: null });
+    expect(JSON.parse(row.reviewReasons!)).toEqual(["total_unverified", "low_confidence"]);
+  });
+
+  it("still sends a receipt a rule changed to review, with the soft reason quieted", async () => {
+    const me = await seedUser();
+    await rule("total", "total_wrong_line", "nett total", [{ userId: me.id }, { userId: me.id }]);
+    await streak(me.id, "total_unverified", 3);
+    const { row } = await process(me.id, reply({ total_text: null }));
+    expect(row).toMatchObject({ status: "needs_review", reviewReasons: '["format_rule_applied"]', suppressedReasons: '["total_unverified"]' });
+  });
+});
+

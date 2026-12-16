@@ -4,10 +4,13 @@ import type { SavedFields } from "../agent/format";
 import type { Db } from "./client";
 import { categories, ledgerEntries as ledger, receipts, type Receipt } from "./schema";
 
-/** Called once, after the save that first reviews an AI entry with a receipt (L2b learns from it). */
-export type OnFirstReview = (review: { receipt: Receipt; saved: SavedFields }) => Promise<void>;
+/**
+ * Called after each successful save of an AI entry with a receipt. `firstReview` marks the save that first sets
+ * `reviewed_at` (L2b and L3 learn from it); `coreChanged` says whether this save changed the total, date or currency.
+ */
+export type OnReview = (review: { receipt: Receipt; saved: SavedFields; firstReview: boolean; coreChanged: boolean }) => Promise<void>;
 
-export async function saveLedgerEntry(db: Db, userId: string, id: string, patch: LedgerPatch, onFirstReview?: OnFirstReview) {
+export async function saveLedgerEntry(db: Db, userId: string, id: string, patch: LedgerPatch, onReview?: OnReview) {
   const owned = and(eq(ledger.userId, userId), eq(ledger.id, id));
   const current = await db.select().from(ledger).where(owned).get();
   if (!current) return "not_found";
@@ -64,8 +67,13 @@ export async function saveLedgerEntry(db: Db, userId: string, id: string, patch:
     )),
   ]);
   if (!saved.length) return "entry_changed";
-  if (receipt && current.reviewedAt === null && (current.source === "ai" || current.source === "ai_edited")) {
-    await onFirstReview?.({ receipt, saved: { txn_date: values.txn_date, currency: values.currency, total_minor: values.total_minor, tax_minor: values.tax_minor } });
+  if (receipt && (current.source === "ai" || current.source === "ai_edited")) {
+    await onReview?.({
+      receipt,
+      saved: { txn_date: values.txn_date, currency: values.currency, total_minor: values.total_minor, tax_minor: values.tax_minor },
+      firstReview: current.reviewedAt === null,
+      coreChanged: before.total_minor !== values.total_minor || before.txn_date !== values.txn_date || before.currency !== values.currency,
+    });
   }
   return "saved";
 }
