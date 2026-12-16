@@ -1,4 +1,3 @@
-// Sending receipts to RECEIPT_QUEUE, with the D1 park as the fallback when the queue refuses.
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { receipts } from "../db/schema";

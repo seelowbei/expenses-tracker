@@ -18,7 +18,6 @@ const menuItem = "flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-l
 
 type EditorProps = { focusTargetId?: string; account: string; onClose: () => void; onSaved: () => void; onRemoved: (confirmed: boolean) => void } & (
   { entry: LedgerDetail; review?: never; manual?: never } | { entry?: never; review: ReviewDetail & { draft: ReviewDraft }; manual?: never }
-  /** A new expense with no receipt, typed by hand: starts from this draft. */
   | { entry?: never; review?: never; manual: ReviewDraft }
 );
 export function EntryEditor({ entry, review, manual, account, onClose, onSaved, onRemoved, focusTargetId = "ledger-heading" }: EditorProps) {
@@ -53,12 +52,10 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
   const driveLink = base?.drive_link ?? review?.receipt.driveLink ?? null;
   const reasons = base?.review_reasons ?? review?.receipt.reviewReasons;
   const pending = (base?.receipt_status ?? review?.receipt.status) === "needs_review";
-  // Fields a known fix for this receipt format changed: marked until the review is saved.
   const changes = pending ? base?.rule_changes ?? [] : [];
   const extractedCurrency = changes.find((c) => c.field === "currency")?.extracted as string | undefined;
   const notes: FieldNotes = Object.fromEntries(changes.map((c) => [c.field,
     c.field === "total" ? formatMoney(c.extracted, extractedCurrency ?? base?.currency ?? "") : c.extracted]));
-  // Entries typed by hand or posted by a recurring rule have no receipt to show.
   const hasReceipt = receiptId !== null;
   const creatingManual = !!manual && !base;
   const categoryKey = ["categories", account];

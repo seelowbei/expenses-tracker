@@ -4,7 +4,6 @@ import type { ReceiptListItem, ReviewDetail, ReviewDraft } from "../../../worker
 import { ApiError, getReceiptDetail } from "../api";
 import { EntryEditor } from "./EntryEditor";
 
-/** For a failed receipt whose file is in Drive. Uses no slot and no AI call. */
 export function EnterByHand({ receipt, account, onEntered }: { receipt: ReceiptListItem; account: string; onEntered: () => void }) {
   const qc = useQueryClient();
   const [review, setReview] = useState<(ReviewDetail & { draft: ReviewDraft }) | null>(null);

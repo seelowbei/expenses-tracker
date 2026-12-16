@@ -1,5 +1,3 @@
-// `scheduled` handler (daily, PARK_CRON): purge expired deletion records and sessions, post due recurring entries, sweep crashed receipts, then re-send parked and orphaned ones.
-// A system job over all users: every write is still scoped by receipt id and user id.
 import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { AccessPolicy } from "../auth/access-policy";
 import { purgeExpiredSessions } from "../auth/session";
@@ -43,7 +41,6 @@ export async function runDailyCron(db: Db, queue: Queue<ReceiptMessage>, policy:
   return runParkCron(db, queue, policy, now);
 }
 
-/** Due recurring entries, on today's Singapore date. A blocked user's rules wait, and catch up after an unblock. */
 export async function postRecurring(db: Db, policy: AccessPolicy, now = new Date()) {
   const accounts = await db.select({ id: users.id, email: users.email }).from(users);
   const blocked = await policy.blockedAmong(accounts.map((u) => u.email));
@@ -61,8 +58,7 @@ export async function runParkCron(db: Db, queue: Queue<ReceiptMessage>, policy: 
     .where(and(eq(receipts.status, "processing"), lt(receipts.createdAt, new Date(now.getTime() - PROCESSING_TIMEOUT_MS).toISOString())))
     .returning({ id: receipts.id });
 
-  // 2. Parked receipts whose time has come, and orphans: queued for longer than the queue keeps messages
-  //    (uploads from before M3 sent anything, or a message lost some other way).
+  // 2. Parked receipts whose time has come, and orphans: queued for longer than the queue keeps messages.
   //    A blocked user's receipts stay as they are: filtered in the query, so they neither get sent nor use up
   //    MAX_PER_RUN, and the first run after an unblock picks them up. One JSON parameter: D1 binds at most 100.
   const accounts = await db.select({ id: users.id, email: users.email }).from(users);
@@ -111,7 +107,7 @@ export async function runParkCron(db: Db, queue: Queue<ReceiptMessage>, policy: 
       await queue.sendBatch(chunk.map((r) => ({ body: { receiptId: r.id, userId: r.userId } })));
     } catch (e) {
       log("park_cron_send_failed", { name: (e as Error).name, count: chunk.length });
-      await setParked(nextParkTime(now), "queue_unavailable"); // try again tomorrow, with everything after it
+      await setParked(nextParkTime(now), "queue_unavailable");
       break;
     }
     resent += chunk.length;

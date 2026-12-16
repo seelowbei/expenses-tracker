@@ -1,16 +1,10 @@
-// Deploys the Expense Tracker Worker onto the foundation resources:
-// SPA static assets + Hono API (fetch) + receipt extraction (queue consumer) + daily re-send (cron).
-//
-// Build first (see infrastructure/README.md):
-//   pnpm --filter web build                                 -> web/dist
-//   pnpm --filter worker bundle   -> worker/dist/index.js
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as pulumi from "@pulumi/pulumi";
 import * as cloudflare from "@pulumi/cloudflare";
 
-const env = pulumi.getStack(); // "staging" | "production"
+const env = pulumi.getStack();
 if (env !== "staging" && env !== "production") {
   throw new Error(`Unknown stack "${env}"; expected "staging" or "production".`);
 }
@@ -32,8 +26,6 @@ const customDomain = config.get("customDomain");
 if (customDomain && appOrigin !== `https://${customDomain}`) {
   throw new Error(`appOrigin must be https://${customDomain} when customDomain is set (got ${appOrigin}).`);
 }
-
-// ---- Build artifacts -------------------------------------------------------
 
 const repoRoot = path.resolve(__dirname, "../..");
 const workerBundle = path.join(repoRoot, config.get("workerBundle") ?? "worker/dist/index.js");
@@ -59,8 +51,6 @@ const assetHeaders = fs.readFileSync(headersPath, "utf8");
 const uploadDir = path.join(__dirname, ".build", "assets");
 fs.rmSync(uploadDir, { recursive: true, force: true });
 fs.cpSync(assetsDir, uploadDir, { recursive: true, filter: (src) => path.relative(assetsDir, src) !== HEADERS_FILE });
-
-// ---- Worker ----------------------------------------------------------------
 
 // Production keeps the bare name. Renaming a deployed script creates a new Worker.
 const scriptName = env === "production" ? "expense-tracker" : `expense-tracker-${env}`;
@@ -111,7 +101,6 @@ const worker = new cloudflare.WorkersScript("worker", {
     ...optionalSecret("OWNER_EMAIL", "ownerEmail"),
     ...optionalText("MAX_USERS", "maxUsers"),
     ...optionalText("DAILY_UPLOAD_LIMIT", "dailyUploadLimit"),
-    // Where the hosted privacy policy and terms are (spec, "Privacy and terms"). Their copy changes without a deploy.
     { type: "plain_text", name: "LEGAL_BASE_URL", text: config.require("legalBaseUrl") },
   ],
   // No invocation logs: they hold request URLs, and the OAuth callback's URL holds a code. Also in wrangler.jsonc.
@@ -144,8 +133,6 @@ new cloudflare.WorkersCronTrigger(
   { dependsOn: [worker] },
 );
 
-// ---- Routing ---------------------------------------------------------------
-
 const domain = customDomain
   ? new cloudflare.WorkersCustomDomain("custom-domain", {
       accountId,
@@ -160,7 +147,6 @@ new cloudflare.WorkersScriptSubdomain(
   {
     accountId,
     scriptName: worker.scriptName,
-    // Keep workers.dev on unless a custom domain takes over.
     enabled: !customDomain,
   },
   // Turn workers.dev off only once the domain is attached.

@@ -1,14 +1,10 @@
-// Per-call Workers AI usage, shaped like the spec's `ai_usage` rows (persisted from M3).
-// Counts and codes only: never prompts, replies or receipt content.
-
 /** Neurons per token, from Cloudflare's published $ prices at $0.011 per 1,000 neurons. */
 export const MODEL_RATES: Record<string, { input: number; output: number }> = {
   "@cf/meta/llama-3.2-11b-vision-instruct": {
-    input: 0.0485 / 0.011 / 1000, // ~0.00441
-    output: 0.676 / 0.011 / 1000, // ~0.0615
+    input: 0.0485 / 0.011 / 1000,
+    output: 0.676 / 0.011 / 1000,
   },
-  // The production model (VISION_MODEL).
-  "@cf/google/gemma-4-26b-a4b-it": { input: 0.1 / 0.011 / 1000, output: 0.3 / 0.011 / 1000 }, // ~0.00909, ~0.0273
+  "@cf/google/gemma-4-26b-a4b-it": { input: 0.1 / 0.011 / 1000, output: 0.3 / 0.011 / 1000 },
   // Eval-only candidates (`/api/dev/extract` model switch); prices from Cloudflare's pricing page, Nov 2026.
   "@cf/meta/llama-4-scout-17b-16e-instruct": { input: 0.27 / 0.011 / 1000, output: 0.85 / 0.011 / 1000 },
   "@cf/mistralai/mistral-small-3.1-24b-instruct": { input: 0.351 / 0.011 / 1000, output: 0.555 / 0.011 / 1000 },
@@ -27,7 +23,6 @@ export interface AiCallRecord {
   inputMode: InputMode;
   promptTokens: number | null;
   completionTokens: number | null;
-  /** null when tokens are unknown; 0 for free calls (toMarkdown). */
   neuronsEst: number | null;
   latencyMs: number;
   outcome: AiCallOutcome;
@@ -49,7 +44,6 @@ export function estimateNeurons(model: string, promptTokens: number | null, comp
   return promptTokens * rate.input + completionTokens * rate.output;
 }
 
-/** Workers AI errors look like "4006: you have used up your daily free allocation...". */
 export function classifyAiError(e: unknown): { outcome: AiCallOutcome; errorCode: string | null } {
   const message = e instanceof Error ? e.message : String(e);
   const code = message.match(/^\s*(\d{4})\b/)?.[1] ?? message.match(/\b(\d{4}):/)?.[1] ?? null;
@@ -61,7 +55,6 @@ export interface UsageSummary {
   llmCalls: number;
   promptTokens: number;
   completionTokens: number;
-  /** null if any call's neurons are unknown. */
   neuronsEst: number | null;
 }
 

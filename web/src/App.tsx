@@ -30,7 +30,6 @@ function takeUrlError(): string | null {
 export function App() {
   const qc = useQueryClient();
   const [urlNotice] = useState(takeUrlError);
-  // Written by clearSession when a 401 carries a reason.
   const { data: sessionNotice } = useQuery<string>({ queryKey: NOTICE_KEY, queryFn: skipToken, staleTime: Infinity });
   const [ended, setEnded] = useState<string | null>(null);
   // The account being deleted, as it was when the dialog opened. Held here: polling may find the session gone, and
@@ -72,7 +71,6 @@ export function App() {
     setDeleting(null);
     if (result.kind === "signed_out") {
       clearSession(qc, result.error);
-      // A reason such as account_blocked is shown as it is.
       setEnded(noticeFor(result.error) ?? DELETE_SIGNED_OUT);
       return;
     }
@@ -116,7 +114,6 @@ export function App() {
         <SignIn />
       )}
       </div>
-      {/* Signed out, the sign-in notice links both. */}
       {me.data && <LegalLinks />}
     </div>
   );
@@ -147,7 +144,6 @@ function SignIn() {
 }
 
 type UploadState = { name: string; state: "preparing" | "uploading" | "done" | "error"; message?: string;
-  /** Kept only when the service was busy, so it can be sent again. */
   file?: File };
 
 function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void }) {
@@ -344,7 +340,6 @@ const POLL_MS = 3000;
 const BUSY_POLL_MS = 60_000;
 const POLL_CAP_MS = 15 * 60 * 1000;
 
-/** Queued or processing, and not parked until tomorrow. */
 const isWorking = (r: Receipt) => (r.status === "queued" && !r.retryAfter) || r.status === "processing";
 
 const STATUS_LABEL: Record<Receipt["status"], string> = {

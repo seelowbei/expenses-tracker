@@ -7,7 +7,6 @@ interface CategorySubtotal {
   needs_review_count: number;
 }
 
-/** Roll up full-range API totals, never the paginated entries. */
 export function summarizeTotals(totals: LedgerTotal[]) {
   const currencies = new Map<string, { total_minor: bigint; categories: Map<string, CategorySubtotal> }>();
   for (const row of totals) {

@@ -6,7 +6,6 @@ import { isServiceBusy } from "./service-busy";
 
 export const isDailyLimit = (error: unknown): boolean => error instanceof ApiError && error.code === "daily_limit_reached";
 
-/** Under a receipt whose retry was refused. */
 export function retryMessage(error: unknown): string | null {
   if (!error) return null;
   if (isServiceBusy(error)) return "Not retried: service busy";
@@ -22,7 +21,6 @@ export function retryMessage(error: unknown): string | null {
   }
 }
 
-/** The line on the upload card; null for the owner, who has no daily limit. */
 export function slotsText({ limit, used }: UploadsDto): string | null {
   if (limit === null) return null;
   if (limit === 0) return "Uploads and retries are turned off for now.";

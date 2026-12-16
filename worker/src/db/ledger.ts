@@ -50,7 +50,6 @@ export async function readLedger(db: Db, userId: string, q: LedgerFilters & { cu
   ]);
 }
 
-/** Range aggregates for the insights panel: one batch, so both lists come from the same snapshot. */
 export function readLedgerInsights(db: Db, userId: string, q: LedgerFilters) {
   const where = rangeWhere(userId, q);
   // Exact integer text, as in readLedger, so unsafe sums cannot be rounded at the D1 JSON boundary.
@@ -70,7 +69,6 @@ export function readLedgerInsights(db: Db, userId: string, q: LedgerFilters) {
 
 export type LedgerExportRow = Awaited<ReturnType<typeof readLedgerExport>>[number];
 
-/** Every entry in the filtered range, in list order, with the fields a spreadsheet needs (no line items). */
 export function readLedgerExport(db: Db, userId: string, q: LedgerFilters, limit: number) {
   return db.select({
     id: ledger.id, category_name: categories.name, merchant: ledger.merchant, txn_date: ledger.txnDate, txn_time: ledger.txnTime,

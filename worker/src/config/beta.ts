@@ -1,5 +1,3 @@
-// Public beta settings (spec, "Public beta"). Pure parsing: a missing or malformed value restricts the app.
-
 export type BetaBindings = {
   OWNER_EMAIL?: string;
   MAX_USERS?: string;

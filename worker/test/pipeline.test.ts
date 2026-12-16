@@ -356,7 +356,6 @@ describe("processReceipt: failures", () => {
     expect(await receiptRow(id)).toMatchObject({ status: "queued", error: "ai_quota", retryAfter: "2026-11-12T00:05:00.000Z" });
     expect(await usageFor(id)).toEqual([expect.objectContaining({ outcome: "quota_exceeded", errorCode: "4006" })]);
 
-    // A stray delivery while parked does nothing.
     const again = fakeAi([reply()]);
     await run(again.ai, 2);
     expect(again.calls).toEqual([]);
@@ -465,7 +464,6 @@ describe("processReceipt: blocked account", () => {
     expect(await runBlocked()).toEqual({ action: "ack" });
     const parked = await receiptRow(id);
     expect(parked).toMatchObject({ status: "queued", error: "account_blocked", retryAfter: "2026-11-12T00:05:00.000Z" });
-    // A duplicate delivery changes nothing.
     expect(await runBlocked()).toEqual({ action: "ack" });
     expect(await receiptRow(id)).toEqual(parked);
     expect(google.calls).toEqual([]);

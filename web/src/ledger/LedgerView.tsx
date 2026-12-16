@@ -24,7 +24,6 @@ const SWATCHES = [
   "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200", "bg-lime-100 text-lime-900 dark:bg-lime-950 dark:text-lime-200",
 ];
 const swatch = (id: string) => SWATCHES[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % SWATCHES.length];
-/** Share of the currency total as a bar width; refunds or negative totals draw no bar. */
 const share = (part: bigint, total: bigint) => (part > 0n && total > 0n ? Math.min(100, Number((part * 1000n) / total) / 10) : 0);
 
 export function LedgerView({ account, defaultCurrency, onReviewed }: { account: string; defaultCurrency: string; onReviewed: () => void }) {

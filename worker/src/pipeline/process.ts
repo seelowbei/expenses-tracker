@@ -1,5 +1,3 @@
-// Queue consumer: one receipt per message (spec "Key flows" 3, "When a limit is hit").
-// Pure orchestration over injected AI, fetch, D1 and clock, so every outcome is testable without Workers AI.
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { applyRules, chooseRules, merchantKey, quietReasons, softReasons } from "../agent/format";
@@ -31,10 +29,8 @@ export interface PipelineDeps {
   now?: () => Date;
 }
 
-/** What the queue handler does with the message. */
 export type Outcome = { action: "ack" } | { action: "retry"; delaySeconds: number };
 
-/** Stable codes stored in `receipts.error`. */
 export type PipelineError =
   | "invalid_output"
   | "ai_quota"
@@ -56,7 +52,6 @@ const LOCALE = "en-SG";
 /** Out of Workers AI's 10,000 a day. Non-owner receipts wait from here on, leaving the rest for calls in progress and the owner. */
 export const NEURON_GUARD = 9_500;
 
-/** Failures worth another delivery. Everything else is final on the first try. */
 type Transient = "ai_error" | "drive_unavailable" | "drive_error" | "internal_error";
 
 export async function processReceipt(deps: PipelineDeps, body: unknown, delivery: number): Promise<Outcome> {
@@ -160,7 +155,6 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
     }
   }
 
-  // 1. The file, from the user's Drive.
   let bytes: Uint8Array;
   try {
     bytes = await withDrive(deps.env, deps.app, db, user, (drive) => drive.downloadFile(receipt.driveFileId!, MAX_UPLOAD_BYTES));
@@ -174,7 +168,6 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
     return transient("internal_error");
   }
 
-  // 2. Extraction (one call + at most one repair), with the user's categories and currency.
   // Not for an account that has just been deleted: its receipt must not go to the model.
   if (!(await userExists(db, user.id))) return accountDeleted();
   const cats = await categoriesFor(db, user.id);
@@ -196,10 +189,8 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
     return transient("internal_error");
   }
 
-  // 3. Outcome.
   if (result.ok) {
-    // 4. Format rules (spec, "Learning from corrections", L2c): fixes learned from users' corrections, computed from this
-    // receipt's own extraction. A changed receipt always goes to review; raw_extraction keeps the model's output.
+    // A receipt changed by format rules always goes to review; raw_extraction keeps the model's output.
     let draft: LedgerDraft = result.draft;
     let status = result.status;
     let reasons: ReviewReason[] = result.reasons;
@@ -221,8 +212,7 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
         log("format_rules_error", { receiptId: receipt.id, name: (e as Error).name });
       }
     }
-    // 5. Quieter checks (L3): soft reasons this user's own reviews of the format showed to be unnecessary are dropped.
-    // Hard reasons, format_rule_applied included, always stay.
+    // Only soft reasons are quieted; hard reasons, format_rule_applied included, always stay.
     let suppressed: ReviewReason[] = [];
     if (key && softReasons(reasons).length) {
       try {
@@ -281,7 +271,6 @@ export async function processReceipt(deps: PipelineDeps, body: unknown, delivery
 
   switch (result.code) {
     case "invalid_output":
-      // No ledger entry: the review form (M4) is pre-filled from the fields that did parse.
       await finish(
         { status: "needs_review", error: "invalid_output", rawExtraction: JSON.stringify(result.partial ?? {}), reviewReasons: null, promptVersion: PROMPT_VERSION },
         { result },

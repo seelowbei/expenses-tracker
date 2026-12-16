@@ -1,4 +1,3 @@
-// /api/receipts: direct upload to Drive (spec "Key flows" 2), listing for polling, retry of failed receipts.
 import { and, eq } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -23,7 +22,6 @@ import { categoriesFor } from "../db/categories";
 import { userExists } from "../db/users";
 import { enqueueOrPark } from "../pipeline/enqueue";
 
-/** Direct multipart limit. Larger files need the resumable flow (deferred to M5). */
 export const MAX_DIRECT_UPLOAD_BYTES = 5 * 1024 * 1024;
 const MULTIPART_OVERHEAD = 64 * 1024;
 const EXT: Record<AllowedMime, string> = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" };
@@ -44,7 +42,6 @@ export function toReceiptDto(r: Omit<Receipt, "rawExtraction" | "userId" | "sha2
     sizeBytes: r.sizeBytes,
     driveLink: r.driveLink,
     error: r.error,
-    /** Set while parked (AI quota or queue unavailable): the cron sends it again after this time. */
     retryAfter: r.retryAfter,
     reviewReasons: reasons,
     createdAt: r.createdAt,
@@ -58,14 +55,12 @@ const StatusQuery = z
   .transform((s) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : []))
   .pipe(z.array(z.enum(RECEIPT_STATUSES)));
 
-/** `now` is the time the limit was checked at, so the reset is the end of the same Singapore day. */
 function refuse(c: Context<AppEnv>, refused: Refusal, receiptId: string | undefined, now: Date) {
   if (refused === "account_deleted") return accountDeleted(c, receiptId);
   if (refused === "daily_limit_reached") return c.json({ error: refused, resetsAt: nextSingaporeMidnight(now) }, 429);
   return c.json({ error: refused, receiptId }, 409);
 }
 
-/** The account was deleted while this request was running (spec, "Account deletion"). */
 function accountDeleted(c: Context<AppEnv>, receiptId?: string) {
   log("account_deleted_in_flight", { receiptId });
   clearAccessToken(c.var.user.id); // this request may have cached one after the deletion cleared it
@@ -132,7 +127,6 @@ receiptRoutes.post("/", async (c) => {
   if (!(file instanceof File) || file.size === 0) return c.json({ error: "missing_file" }, 400);
   if (file.size > MAX_DIRECT_UPLOAD_BYTES) return c.json({ error: "file_too_large" }, 413);
 
-  // One read of the bytes: sniff + native hash. The upload sends the original File blob.
   const bytes = await file.arrayBuffer();
   const mime = sniffMime(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
   if (!mime) return c.json({ error: "unsupported_type" }, 415);
@@ -168,7 +162,6 @@ receiptRoutes.post("/", async (c) => {
       try {
         return await upload(folderId);
       } catch (e) {
-        // The user deleted the folder: recreate it once and retry.
         if (e instanceof DriveError && e.kind === "not_found") return upload(await ensureFolder(db, user, drive, c.env.DRIVE_FOLDER_NAME, true));
         throw e;
       }

@@ -1,5 +1,3 @@
-// Byte <-> text helpers for Web Crypto values. Native btoa/atob only; inputs here are small (keys, IVs, tokens).
-
 export function toBase64(bytes: Uint8Array): string {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
@@ -7,7 +5,7 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 export function fromBase64(text: string): Uint8Array {
-  const s = atob(text); // throws DOMException on invalid input
+  const s = atob(text);
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;

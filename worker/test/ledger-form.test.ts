@@ -37,11 +37,9 @@ describe("exact human money inputs", () => {
     const items = (...amounts: string[]) => amounts.map((amount, i) => ({ description: `Item ${i}`, amount }));
     expect(lineItemsCheck({ ...form, line_items: [] })).toBeNull();
     expect(lineItemsCheck({ ...form, line_items: items("10.00", "3.34", "-1.00") })).toEqual({ sum: "12.34", tax: null, expected: "12.34", total: "12.34", difference: "0.00", adjustment: "0.00", matches: true });
-    // tax added on top
     expect(lineItemsCheck({ ...form, tax: "1.34", line_items: items("11.00") })).toEqual({ sum: "11.00", tax: "1.34", expected: "12.34", total: "12.34", difference: "0.00", adjustment: "0.00", matches: true });
     // tax already included (e.g. GST included)
     expect(lineItemsCheck({ ...form, tax: "1.34", line_items: items("12.34") })).toMatchObject({ tax: null, matches: true });
-    // mismatch with tax: difference includes the tax
     expect(lineItemsCheck({ ...form, tax: "1.34", line_items: items("10.00") })).toEqual({ sum: "10.00", tax: "1.34", expected: "11.34", total: "12.34", difference: "-1.00", adjustment: "1.00", matches: false });
     // mismatch closer to tax-included reading
     expect(lineItemsCheck({ ...form, tax: "1.34", line_items: items("12.00") })).toMatchObject({ tax: null, difference: "-0.34", matches: false });

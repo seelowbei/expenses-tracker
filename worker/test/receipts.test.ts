@@ -28,7 +28,6 @@ function form(bytes: Uint8Array, name = "r.jpg") {
 const refreshOk = () => json({ access_token: "at-refreshed", expires_in: 3599, token_type: "Bearer" });
 const uploadOk = (id = "file-1") => () => json({ id, webViewLink: `https://drive.google.com/file/d/${id}/view` });
 
-/** Sends the multipart body the way a browser does: serialized, with Content-Type and Content-Length. */
 async function upload(request: ReturnType<typeof makeApp>["request"], cookie: string, bytes: Uint8Array, extra: Record<string, string> = {}) {
   const encoded = new Request("http://localhost/", { method: "POST", body: form(bytes) });
   const body = new Uint8Array(await encoded.arrayBuffer());

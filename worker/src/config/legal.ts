@@ -1,9 +1,6 @@
-// Privacy policy and terms: hosted outside this repository, per environment (spec, "Privacy and terms").
-// Their copy changes there without a deploy. Pure parsing: a missing or malformed value returns null.
 import type { LegalDto } from "../contracts/legal";
 
 export type LegalBindings = {
-  /** Folder holding `/privacy` and `/terms`, e.g. https://cellow.space/expenses. */
   LEGAL_BASE_URL?: string;
 };
 

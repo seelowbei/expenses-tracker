@@ -38,7 +38,6 @@ export interface CurrencyComparison {
   categories: Map<string, { current: bigint; previous: bigint }>;
 }
 
-/** Totals per currency and category for both periods. `current` rows past `currentTo` (future-dated entries) are left out. */
 export function compareTotals(current: LedgerDailyTotal[], previous: LedgerDailyTotal[], currentTo: string) {
   const result = new Map<string, CurrencyComparison>();
   const add = (row: LedgerDailyTotal, key: "current" | "previous") => {
@@ -55,7 +54,6 @@ export function compareTotals(current: LedgerDailyTotal[], previous: LedgerDaily
   return result;
 }
 
-/** Percentage change to one decimal, or null when there is nothing positive to compare with. */
 export function percentChange(current: bigint, previous: bigint): number | null {
   if (previous <= 0n) return null;
   // Integer basis points first keeps it exact for large sums; then round half away from zero to one decimal.
@@ -68,7 +66,6 @@ export interface Bucket extends Range { label: string }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const short = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8))}`;
 
-/** Monday-to-Sunday weeks (clipped to the range) up to 92 days, calendar months beyond that. Labels are short; bars carry full dates for screen readers. */
 export function timelineBuckets(range: Range): { unit: "week" | "month"; buckets: Bucket[] } {
   const buckets: Bucket[] = [];
   if (daysBetween(range.from, range.to) < 92) {
@@ -92,7 +89,6 @@ export function timelineBuckets(range: Range): { unit: "week" | "month"; buckets
   return { unit: "month", buckets };
 }
 
-/** Sum of each bucket per currency, in bucket order. */
 export function timelineSeries(daily: LedgerDailyTotal[], buckets: Bucket[]) {
   const series = new Map<string, bigint[]>();
   for (const row of daily) {
@@ -108,7 +104,6 @@ export function timelineSeries(daily: LedgerDailyTotal[], buckets: Bucket[]) {
 const METHOD_LABELS: Record<string, string> = { cash: "Cash", card: "Card", ewallet: "E-wallet", bank_transfer: "Bank transfer", other: "Other" };
 export const paymentLabel = (method: string | null) => (method === null ? "Not recorded" : METHOD_LABELS[method] ?? method);
 
-/** Payment methods per currency, largest first, "Not recorded" last. */
 export function paymentSplit(rows: LedgerPaymentTotal[]) {
   const result = new Map<string, { method: string | null; total: bigint; count: number }[]>();
   for (const row of rows) {

@@ -12,7 +12,6 @@ export interface PromptContext {
   categorySlugs: readonly string[];
 }
 
-// System prompt from the spec ("Extraction agent → System prompt"), plus the JSON shape.
 const SYSTEM_TEMPLATE = `You extract data from a single purchase receipt. Output ONLY one JSON object matching the schema. No prose, no markdown, no code fences. The first character of your reply must be "{" and the last must be "}".
 Rules:
 - Use values printed on the receipt. Never guess. Unknown -> null.

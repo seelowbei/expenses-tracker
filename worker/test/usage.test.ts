@@ -5,7 +5,7 @@ const VISION = "@cf/meta/llama-3.2-11b-vision-instruct";
 
 describe("estimateNeurons", () => {
   it("applies the per-model rates", () => {
-    expect(estimateNeurons(VISION, 6831, 106)).toBeCloseTo(36.6, 1); // first M1 measurement
+    expect(estimateNeurons(VISION, 6831, 106)).toBeCloseTo(36.6, 1);
   });
 
   it("is null for unknown models or missing tokens", () => {

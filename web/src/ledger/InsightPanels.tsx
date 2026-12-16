@@ -2,12 +2,10 @@ import { formatMoney, rangeLabel } from "./format";
 import { paymentLabel, percentChange, type Bucket, type Range } from "./insights";
 
 const share = (part: bigint, total: bigint) => (part > 0n && total > 0n ? Math.min(100, Number((part * 1000n) / total) / 10) : 0);
-/** "+SGD 4.00" / "−SGD 4.00", sign first so both directions read the same way. */
 const signed = (minor: bigint, currency: string) => `${minor > 0n ? "+" : minor < 0n ? "−" : ""}${formatMoney(minor < 0n ? -minor : minor, currency)}`;
 const UP = "text-rose-700 dark:text-rose-300";
 const DOWN = "text-teal-700 dark:text-teal-300";
 
-/** "▲ 9.9% (+SGD 40.00) vs Nov 1 – 8, 2026" under a currency total. */
 export function ComparisonLine({ currency, current, previous, ranges, clipped }: {
   currency: string; current: bigint; previous: bigint; ranges: { current: Range; previous: Range }; clipped: boolean;
 }) {
@@ -28,7 +26,6 @@ export function ComparisonLine({ currency, current, previous, ranges, clipped }:
   );
 }
 
-/** Small change next to a category subtotal; nothing when the category had no spending in either period. */
 export function CategoryDelta({ currency, current, previous }: { currency: string; current: bigint; previous: bigint }) {
   const diff = current - previous;
   if (diff === 0n) return null;

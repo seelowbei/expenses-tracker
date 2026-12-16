@@ -1,4 +1,3 @@
-// L2c: the counts the consumer reads to choose which format rules apply to a user.
 import { describe, expect, it } from "vitest";
 import { ruleStatsFor } from "../src/db/format-rules";
 import { formatRuleContributions, formatRules, receipts } from "../src/db/schema";

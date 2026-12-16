@@ -1,8 +1,4 @@
-// Browser-side file preparation (spec "Key flows" 2.1): type/size checks, HEIC -> JPEG,
-// resize to a 2000 px long edge at ~80% JPEG quality. The Worker never transforms images.
-
 export const MAX_INPUT_BYTES = 10 * 1024 * 1024;
-/** Direct upload limit until the resumable flow exists (M5). */
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const MAX_EDGE = 2000;
 const JPEG_QUALITY = 0.8;

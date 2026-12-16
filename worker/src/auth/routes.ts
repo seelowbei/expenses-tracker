@@ -1,4 +1,3 @@
-// /auth/*: Google sign-in (spec "Key flows" 1) and logout.
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -76,7 +75,6 @@ authRoutes.get("/google/callback", async (c) => {
   const email = normalizeEmail(result.claims.email);
   const policy = accessPolicy(c.env, db);
   const existing = await db.select().from(users).where(eq(users.googleSub, result.claims.sub)).get();
-  /** Refuses a sign-in that has no account: the grant it has just received is handed back, best effort. */
   const refuseNew = async (code: string) => {
     // Read again: a parallel sign-in may have registered this Google account, and revoking would disconnect it.
     const registered = await db.select({ id: users.id }).from(users).where(eq(users.googleSub, result.claims.sub)).get();
@@ -108,7 +106,6 @@ authRoutes.get("/google/callback", async (c) => {
 
   const refreshTokenEnc = result.refreshToken ? await encryptToken(c.env.TOKEN_ENC_KEY, result.refreshToken) : undefined;
   const name = result.claims.name ?? null;
-  // Signing in agrees to the privacy policy and terms in force now (spec, "Privacy and terms").
   const legalAcceptedAt = nowIso();
   const profile = { email, name, legalAcceptedAt, ...(refreshTokenEnc ? { refreshTokenEnc, driveStatus: "connected" as const } : {}) };
   let user: User | undefined;
@@ -146,7 +143,6 @@ authRoutes.get("/google/callback", async (c) => {
   return c.redirect("/", 302);
 });
 
-/** Deletes all of the user's sessions (spec "Security & privacy"). */
 authRoutes.post("/logout", checkOrigin, async (c) => {
   const token = readSessionCookie(c);
   const session = token ? await validateSession(c.var.db, token) : null;

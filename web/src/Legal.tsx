@@ -1,4 +1,3 @@
-// The privacy policy and terms, hosted on the operator's site (spec, "Privacy and terms"). Signing in agrees to them.
 import { useQuery } from "@tanstack/react-query";
 import { getLegal } from "./api";
 
@@ -17,7 +16,6 @@ export function LegalLinks() {
   );
 }
 
-/** Under the sign-in button. Falls back to the app's own paths, which redirect to the hosted documents. */
 export function SignInNotice() {
   const legal = useLegal();
   const terms = legal.data?.termsUrl ?? "/terms";
@@ -32,7 +30,6 @@ export function SignInNotice() {
   );
 }
 
-/** After a refusal (blocked, beta full): the privacy policy has the private contact. */
 export function ContactLink() {
   const legal = useLegal();
   const privacy = legal.data?.privacyUrl ?? "/privacy";

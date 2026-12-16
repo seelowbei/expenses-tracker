@@ -1,4 +1,3 @@
-// Minimal Google Drive v3 client (drive.file scope): create folder, multipart upload, download.
 import { z } from "zod";
 import type { Fetcher } from "../app-env";
 
@@ -9,7 +8,6 @@ const FOLDER_MIME = "application/vnd.google-apps.folder";
 
 const Forbidden = z.object({ error: z.object({ errors: z.array(z.object({ reason: z.string() })) }) });
 
-/** HTTP-level Drive failure. `kind` drives retry/disconnect handling; nothing here holds file content. */
 export class DriveError extends Error {
   constructor(
     readonly status: number,
@@ -26,7 +24,6 @@ function classify(status: number): DriveError["kind"] {
   return "other";
 }
 
-/** The Drive file is larger than the caller's limit (e.g. the user replaced it with a bigger version). */
 export class DriveFileTooLargeError extends Error {
   readonly code = "file_too_large";
 }
@@ -52,10 +49,6 @@ async function forbiddenKind(res: Response): Promise<DriveError["kind"]> {
 export interface DriveApi {
   createFolder(name?: string): Promise<string>;
   uploadMultipart(file: { name: string; mimeType: string; parentId: string; body: Blob }): Promise<{ id: string; webViewLink: string }>;
-  /**
-   * Read-only `files.get?alt=media`, buffered. 404 when the user deleted the file (or it isn't ours).
-   * Throws DriveFileTooLargeError past `maxBytes`, checked on Content-Length and on the streamed bytes.
-   */
   downloadFile(fileId: string, maxBytes: number): Promise<Uint8Array>;
   /** Original response body for streaming previews; caller owns consuming/cancelling it. */
   openFile(fileId: string): Promise<Response>;

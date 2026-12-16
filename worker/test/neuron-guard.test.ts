@@ -64,7 +64,6 @@ describe("neuron guard", () => {
     expect(r.google.calls).toEqual([]);
     expect(await db().select().from(aiUsage).where(eq(aiUsage.userId, r.user.id)).all()).toEqual([]);
     expect(await db().select().from(usageEvents).all()).toEqual([]);
-    // A duplicate delivery leaves the parked receipt alone.
     await r.run({ delivery: 2 });
     expect(await r.row()).toMatchObject({ ...PARKED, attempts: 1 });
   });

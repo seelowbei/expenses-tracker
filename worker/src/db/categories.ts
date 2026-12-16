@@ -1,4 +1,3 @@
-// Category lookups for the pipeline (and M4's categories API): the user's own plus the system defaults.
 import { and, eq, isNull, notExists, or, sql } from "drizzle-orm";
 import { CUSTOM_CATEGORY_MAX } from "../contracts/categories";
 import type { Db } from "./client";
@@ -6,7 +5,6 @@ import { categories, users, type Category } from "./schema";
 
 const visibleTo = (userId: string) => or(eq(categories.userId, userId), isNull(categories.userId));
 
-/** The user's custom categories and the system defaults (user_id NULL). Never another user's. */
 export async function categoriesFor(db: Db, userId: string): Promise<Category[]> {
   return db
     .select()
@@ -14,7 +12,6 @@ export async function categoriesFor(db: Db, userId: string): Promise<Category[]>
     .where(visibleTo(userId));
 }
 
-/** Unique slugs offered to the model. */
 export function categorySlugs(list: readonly Category[]): string[] {
   return [...new Set(list.map((c) => c.slug))];
 }

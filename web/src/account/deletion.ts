@@ -1,4 +1,3 @@
-// What a Delete account attempt came to. Deletion cannot be undone, so nothing here ever guesses.
 import type { AccountDeleted } from "../../../worker/src/contracts/account";
 import type { ApiError } from "../api-error";
 import { isSignedOut } from "../session-notice";

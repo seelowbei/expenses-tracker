@@ -4,7 +4,6 @@ import { isSignedOut, sessionNotice } from "./session-notice";
 /** Why the session ended. Under "me", so it survives the removal of account data below and in App. */
 export const NOTICE_KEY = ["me", "notice"];
 
-/** Drops all account data. `error` is the 401 that ended the session, if one did: its reason is kept to show. */
 export function clearSession(client: QueryClient, error?: unknown) {
   const notice = sessionNotice(error);
   // Only ever set: the first 401 carries the reason, and later ones are plain because the session is gone.

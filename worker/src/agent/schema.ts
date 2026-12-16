@@ -6,16 +6,14 @@ export const TIME_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const Extraction = z.object({
   merchant: z.string().min(1).max(120),
   txn_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  txn_time: z.string().regex(TIME_HHMM).nullable(), // HH:MM 24-hour, local as printed
+  txn_time: z.string().regex(TIME_HHMM).nullable(),
   currency: z.string().length(3),
   total: z.number().nonnegative(),
-  total_text: z.string().max(200).nullable(), // line the total was read from, as printed; checked in code
+  total_text: z.string().max(200).nullable(),
   tax: z.number().nonnegative().nullable(),
   payment_method: z.enum(["cash", "card", "ewallet", "bank_transfer", "other"]).nullable(),
   line_items: z.array(z.object({ description: z.string(), amount: z.number() })).max(50),
   category_slug: z.string(),
-  // Summary lines below the items (subtotal, discount, tax, total...), as printed. Feeds format rules
-  // (spec, "Learning from corrections", L2a); normalisation caps it so it never fails an extraction.
   amounts_seen: z.array(z.object({ label: z.string().min(1).max(40), amount: z.number() })).max(12),
   confidence: z.number().min(0).max(1),
 });

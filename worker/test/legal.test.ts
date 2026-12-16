@@ -1,4 +1,3 @@
-// Hosted privacy policy and terms, agreed to by signing in (spec, "Privacy and terms").
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { legalPath } from "../../web/src/legal-path";

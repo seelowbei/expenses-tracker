@@ -11,7 +11,6 @@ declare global {
   }
 }
 
-// Every source file, as text (resolved by Vite at build time; workerd has no fs).
 const sources = import.meta.glob("../src/**/*.ts", { query: "?raw", import: "default", eager: true });
 
 describe("Drive is write-once", () => {

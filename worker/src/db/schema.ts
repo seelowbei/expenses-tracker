@@ -14,7 +14,6 @@ export const users = sqliteTable("users", {
   refreshTokenEnc: text("refresh_token_enc"),
   driveStatus: text("drive_status", { enum: ["connected", "disconnected"] }).notNull().default("connected"),
   createdAt: text("created_at").notNull(),
-  /** Last sign-in, which agrees to the privacy policy and terms then in force. Null for accounts not signed in since. */
   legalAcceptedAt: text("legal_accepted_at"),
 });
 
@@ -61,10 +60,10 @@ export const receipts = sqliteTable(
     error: text("error"),
     rawExtraction: text("raw_extraction"),
     retryAfter: text("retry_after"),
-    reviewReasons: text("review_reasons"), // JSON array of ReviewReason, set with needs_review (M3)
-    promptVersion: text("prompt_version"), // PROMPT_VERSION of the extraction in raw_extraction (L2a)
-    appliedRuleIds: text("applied_rule_ids"), // JSON array of format rule IDs applied to this receipt (L2c); NULL if none
-    suppressedReasons: text("suppressed_reasons"), // JSON array of soft reasons L3 quieted for this receipt; NULL if none
+    reviewReasons: text("review_reasons"), // JSON array of ReviewReason
+    promptVersion: text("prompt_version"),
+    appliedRuleIds: text("applied_rule_ids"), // JSON array of format rule IDs; NULL if none
+    suppressedReasons: text("suppressed_reasons"), // JSON array of quieted soft reasons; NULL if none
     createdAt: text("created_at").notNull(),
   },
   (t) => [unique().on(t.userId, t.sha256), index("idx_receipts_user_status").on(t.userId, t.status)],
@@ -97,7 +96,6 @@ export const ledgerEntries = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
     reviewedAt: text("reviewed_at"),
-    /** The recurring rule that posted this entry (spec, "Manual and recurring entries"). */
     recurringId: text("recurring_id").references((): AnySQLiteColumn => recurringExpenses.id, { onDelete: "set null" }),
   },
   (t) => [
@@ -108,7 +106,6 @@ export const ledgerEntries = sqliteTable(
   ],
 );
 
-/** A repeating expense with no invoice, e.g. an insurance premium by direct debit (spec, "Manual and recurring entries"). */
 export const recurringExpenses = sqliteTable(
   "recurring_expenses",
   {
@@ -126,7 +123,7 @@ export const recurringExpenses = sqliteTable(
     notes: text("notes"),
     frequency: text("frequency", { enum: ["monthly", "quarterly", "yearly"] }).notNull(),
     dayOfMonth: integer("day_of_month").notNull(), // the day of start_date; clamped to each month's last day
-    startDate: text("start_date").notNull(), // YYYY-MM-DD, the first occurrence
+    startDate: text("start_date").notNull(),
     endDate: text("end_date"), // YYYY-MM-DD, inclusive; null = open-ended
     nextDueDate: text("next_due_date"), // next date to post; null once ended
     createdAt: text("created_at").notNull(),
@@ -191,8 +188,8 @@ export const usageEvents = sqliteTable(
  * daily slots (spec, "Account deletion"). No user_id and no Google subject: it outlives the account it came from.
  */
 export const deletedAccounts = sqliteTable("deleted_accounts", {
-  subHash: text("sub_hash").primaryKey(), // hex, deletedAccountHash()
-  expiresAt: text("expires_at").notNull(), // the next Singapore midnight, ISO-8601 UTC
+  subHash: text("sub_hash").primaryKey(),
+  expiresAt: text("expires_at").notNull(),
 });
 
 /**
@@ -209,12 +206,6 @@ export const blockedEmails = sqliteTable(
   (t) => [check("blocked_emails_normalized", sql`${t.email} <> '' AND ${t.email} = lower(trim(${t.email}))`)],
 );
 
-/**
- * Format rules (spec, "Learning from corrections", L2): a correction kind seen on receipts of one format, shared by
- * all users. Holds no receipt content beyond the merchant key and a normalised label or ISO code. Whether a rule
- * applies is worked out from its contributions when it is read; `approved_at` and `disabled_at` are set by hand
- * or by the rules in the spec.
- */
 export const formatRules = sqliteTable(
   "format_rules",
   {
@@ -224,8 +215,8 @@ export const formatRules = sqliteTable(
     currency: text("currency").notNull(),
     kind: text("kind", { enum: CORRECTION_KINDS }).notNull(),
     evidence: text("evidence").notNull(), // normalised label or ISO code; '' for kinds without evidence (NULLs would not be unique)
-    approvedAt: text("approved_at"), // set by the operator by hand
-    disabledAt: text("disabled_at"), // set when users disagree or reject the fix
+    approvedAt: text("approved_at"),
+    disabledAt: text("disabled_at"),
     createdAt: text("created_at").notNull(),
   },
   (t) => [unique("format_rules_format_kind").on(t.merchantKey, t.mimeType, t.currency, t.kind, t.evidence)],
@@ -233,7 +224,6 @@ export const formatRules = sqliteTable(
 
 export const FORMAT_RULE_OUTCOMES = ["correction", "confirmed", "rejected"] as const;
 
-/** One row per receipt and rule: who taught, confirmed or rejected it. Cascades with the receipt and the account. */
 export const formatRuleContributions = sqliteTable(
   "format_rule_contributions",
   {
@@ -242,7 +232,7 @@ export const formatRuleContributions = sqliteTable(
     userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     isOwner: integer("is_owner", { mode: "boolean" }).notNull(), // the user was the owner when this was written
     outcome: text("outcome", { enum: FORMAT_RULE_OUTCOMES }).notNull(),
-    labelSignature: text("label_signature"), // this receipt's label signature; NULL if amounts_seen was empty
+    labelSignature: text("label_signature"),
     createdAt: text("created_at").notNull(),
   },
   (t) => [
@@ -252,10 +242,6 @@ export const formatRuleContributions = sqliteTable(
   ],
 );
 
-/**
- * L3: per user and receipt format, how many first reviews in a row a soft review reason was unnecessary (the user
- * kept the model's total, date and currency). Reset to 0 when the user corrects one of them.
- */
 export const reviewReasonStreaks = sqliteTable(
   "review_reason_streaks",
   {

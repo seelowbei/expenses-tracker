@@ -1,10 +1,8 @@
-// Account lookup, and creation under the user cap (spec, "Public beta").
 import { eq, sql } from "drizzle-orm";
 import { notRecentlyDeleted } from "./deleted-accounts";
 import type { Db } from "./client";
 import { users, type User } from "./schema";
 
-/** False once the account has been deleted, whatever a request read earlier. */
 export async function userExists(db: Db, userId: string): Promise<boolean> {
   return (await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get()) !== undefined;
 }
@@ -17,7 +15,6 @@ export interface NewUser {
   defaultCurrency: string;
   refreshTokenEnc: string;
   createdAt: string;
-  /** Signing in agrees to the privacy policy and terms (spec, "Privacy and terms"). */
   legalAcceptedAt: string;
 }
 

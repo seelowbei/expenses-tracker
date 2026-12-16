@@ -1,5 +1,3 @@
-// Google OAuth 2.0 / OpenID Connect (authorization code + PKCE) via oauth4webapi.
-// Static endpoint metadata: no discovery fetch per login.
 import * as oauth from "oauth4webapi";
 import { z } from "zod";
 import type { Fetcher } from "../app-env";
@@ -21,7 +19,6 @@ export interface GoogleConfig {
   fetch: Fetcher;
 }
 
-/** The refresh token is no longer valid (revoked, expired, or Testing-mode 7-day expiry). */
 export class GoogleInvalidGrantError extends Error {
   readonly code = "invalid_grant";
 }
@@ -69,12 +66,10 @@ export async function authorizationUrl(
   url.searchParams.set("code_challenge", await oauth.calculatePKCECodeChallenge(req.codeVerifier));
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("access_type", "offline");
-  // Only forced on first login / when no refresh token is stored (spec, flow 1).
   if (req.consent) url.searchParams.set("prompt", "consent");
   return url;
 }
 
-/** Validates the callback (state, error), exchanges the code and validates the ID token (iss, aud, exp, iat). */
 export async function exchangeCode(
   cfg: GoogleConfig,
   callbackUrl: URL,
@@ -146,7 +141,7 @@ export async function revokeToken(cfg: Pick<GoogleConfig, "fetch">, token: strin
   try {
     const res = await cfg.fetch(REVOKE_URL, {
       method: "POST",
-      body: new URLSearchParams({ token }), // sets the form Content-Type
+      body: new URLSearchParams({ token }),
       redirect: "manual", // never forward the token to another host
       signal: AbortSignal.timeout(timeoutMs),
     });
