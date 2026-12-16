@@ -4,7 +4,7 @@ Nov 9, 2026
 
 **Revisions**
 
-- Dec 16, 2026 (proposed): learning from corrections. A read-only correction report (L1, implemented); shared per-format rules learned from users' corrections and applied as flagged fixes (L4); quieter soft checks (L3). See "Learning from corrections".
+- Dec 16, 2026 (proposed): learning from corrections in three steps: a read-only correction report (L1, implemented), shared per-format rules learned from users' corrections and applied as fixes that always go to review (L2), and quieter soft checks (L3). See "Learning from corrections".
 - Dec 8, 2026: ledger entries without a receipt, entered by hand or posted by a monthly, quarterly or yearly recurring rule, for spending with no invoice such as insurance premiums paid by direct debit; a new default category, Insurance. See "Manual and recurring entries".
 - Dec 1, 2026 (public beta): the production user cap is 5, not 50; after its retries a failed receipt can be uploaded again the next day, and any failed receipt with its file in Drive can be entered by hand; 10 custom categories per user; a full Drive is reported; ended sessions are purged; invocation logs are off (plan, D31–D37).
 - Nov 30, 2026 (public beta, planned; each part is in code once its task in `documents/Beta release plan.md` is done): production opens to the public, capped at 50 users (5 since Dec 1, 2026); 5 upload or retry slots per user per Singapore day, unlimited for the owner; 3 manual retries per receipt; account deletion; a block list; separate Google Cloud projects for staging and production. See "Public beta".
@@ -427,36 +427,48 @@ The sign-in page and the terms say that accounts and daily uploads are limited, 
 
 ### Learning from corrections (December 16, 2026, proposed)
 
-Status: L1 is implemented and tested (Dec 16, 2026). L4 is proposed (Dec 16, 2026) and L3 is proposed, not decided. L1 measures; L4 and L3 act on what it shows. The model and the one-call-plus-repair rule do not change; the prompt changes only to add `amounts_seen` (L4a). All learning is in code and D1, applied after the model call. L4 rules are shared by all users but hold no receipt content; nothing goes to any new service.
+Some receipt formats are extracted wrongly the same way every time, and every user who uploads one makes the same correction. This section turns those corrections into measurements and fixes, in three steps, each built only after the one before is merged and checked:
 
-What review costs today: a receipt goes to review when any post-validation check fails. Some receipt formats are extracted wrongly the same way every time, so users keep making the same corrections. L4 turns those corrections into shared fixes; L3 reduces review count.
+- **L1, correction report** (implemented, Dec 16, 2026): measures what users correct.
+- **L2, shared format rules** (proposed): learns recurring corrections per receipt format and applies them to the next receipt of that format.
+- **L3, quieter checks** (proposed, not decided): drops review flags that keep turning out unnecessary.
 
-**L1: correction report.** One read-only SQL file, `worker/scripts/correction-report.sql`, run by the operator against a database; agents never run it. `--file` imports remotely without returning rows, so from `worker/` it runs as `pnpm exec wrangler d1 execute <db> --remote --command="$(cat scripts/correction-report.sql)"` (the `=` matters: the file starts with a `--` comment). It is therefore one `SELECT` with no semicolon. It returns aggregate counts only: no merchants, amounts, emails or user IDs, so its output can be pasted into a doc.
+Common to all three: the model and the one-call-plus-repair rule do not change, and the prompt changes only to add `amounts_seen` (L2a). Learning happens in code and D1, after the model call. Receipt content goes nowhere new. Category is out of scope: it never sends a receipt to review, and the user fixes it in the ledger.
+
+#### L1: correction report
+
+One read-only SQL file, `worker/scripts/correction-report.sql`, run by the operator against a database; agents never run it. `--file` imports remotely without returning rows, so from `worker/` it runs as `pnpm exec wrangler d1 execute <db> --remote --command="$(cat scripts/correction-report.sql)"` (the `=` matters: the file starts with a `--` comment). It is therefore one `SELECT` with no semicolon. It returns aggregate counts only: no merchants, amounts, emails or user IDs, so its output can be pasted into a doc.
 
 - **Population:** entries with a `receipt_id`, `source` `ai` or `ai_edited`, non-null `reviewed_at`, whose receipt has `raw_extraction`. Entries created from an `invalid_output` review form count separately (their partial extraction is not comparable). The receipt's error is cleared on save, so they are found by NULL `confidence`, which the consumer always sets. Deleted entries are lost and are not counted; the report says so.
 - **Per field:** edit rate for merchant (case-insensitive, trimmed), `txn_date`, `txn_time`, currency, total, tax and category, comparing `raw_extraction` with the entry. Amounts in `raw_extraction` are major units: the report converts them with the exponents in `src/agent/money.ts` (a `CASE` over the overrides, else 2). Category compares the slug in `raw_extraction` with the entry's category slug.
 - **Per review reason** (from `receipts.review_reasons` via `json_each`; D1 caps compound `SELECT`s, so fixed metrics are one aggregate row unpivoted through `json_each`): reviewed count, and the share where total, date and currency were all unchanged. That share is how often the flag was unnecessary for the fields it protects. Merchant, category and notes edits do not count against a flag: no check looks at them.
 - **Overall:** share of reviewed receipts that went to review, share with any field edited, and the same for receipts with no review reason (missed errors).
-- **After L4/L3 ship:** the same counts split by `receipts.prompt_version`, `receipts.applied_rule_ids` and `receipts.suppressed_reasons` (below), so the report shows whether rules, prompt changes and suppression were right.
+- **Once L2 and L3 ship:** the same counts split by `receipts.prompt_version`, by whether `receipts.applied_rule_ids` is set, and by `receipts.suppressed_reasons`, so the report shows whether prompt changes, rules and suppression helped.
 
 L1 adds no migration and no route. A unit test runs the SQL against seeded entries in workerd so the report cannot silently break when the schema grows.
 
-**L3: quieter checks for known formats.** Build only if L1 shows a soft reason that was unnecessary in at least 70% of at least 20 reviewed receipts. Its streaks would be kept per user and format key (L4); the table is designed when L3 is decided.
+#### L2: shared format rules
 
-- **Soft reasons** can be suppressed: `total_unverified`, `line_items_mismatch` (only when the receipt has no `total_*` reason, so the total itself was verified) and `low_confidence`. **Hard reasons** never are: `total_mismatch`, `total_is_subtotal`, `invalid_date`, `date_out_of_range`, `invalid_currency`, `repaired`, `format_rule_applied`.
-- **Learning.** On reviewed saves, if the receipt had review reasons: when total, date and currency equal `raw_extraction`, add 1 to each of its soft reasons' streaks; when any of them differs, reset every reason it had to 0. Any later save of an entry whose receipt has `suppressed_reasons` and changes total, date or currency also resets those reasons, so one missed error ends the suppression.
-- **Applying.** Drop each soft reason whose streak for this format is at least 3 (constant). If no reasons remain, the receipt is `done`. Dropped reasons go in `receipts.suppressed_reasons` (a nullable column added with L3); `review_reasons` keeps only those that still apply.
-- This changes the routing rule in "Post-validation rules": a failed soft check no longer always forces `needs_review` for that user's known formats. AGENTS.md's hard constraint on post-validation is updated when L3 is decided.
+When users keep making the same correction to receipts of one format, L2 remembers it as a rule and applies it to the next receipt of that format, for every user. The format is only known after the model has read the receipt, so a rule does not change the prompt (that would need a second call). It fixes the value in code, using amounts the model returned from that same receipt, and always sends the receipt to review.
 
-**L4: shared format rules.** Some receipt formats are extracted wrongly the same way every time (the total read from the wrong line, day and month swapped, tax added or left out), and every user who uploads one makes the same correction. L4 learns those corrections per receipt format, shared by all users, and applies them to the next receipt of that format as a pre-filled, flagged value. Rules are shared from the start; per-user rules come later (below).
+Built in three parts: **L2a** changes the extraction, **L2b** learns rules without applying them, **L2c** applies them.
 
-The format is only known after the model has read the receipt, so a rule cannot change the prompt without a second model call. L4 therefore acts after the call, in code, from amounts the model already returned: the prompt, the one-call-plus-repair rule and the neuron cost per receipt stay as they are, apart from the new `amounts_seen` field.
+**L2a: extraction change.**
 
-- **Extraction change (L4a).** The schema gains `amounts_seen: z.array(z.object({ label: z.string().max(40), amount: z.number() })).max(12)`, and the prompt one rule: every summary line printed below the items (subtotal, discount, voucher, service charge, tax, rounding, total, paid, change), with its label and amount as printed; never item lines. Normalisation: missing becomes `[]`, labels are trimmed and capped, entries past 12 are dropped; it never fails an extraction. A `PROMPT_VERSION` constant in `src/agent/` is stored on each receipt. Re-run the eval: `amounts_seen` must not lower accuracy, and adds a few dozen output tokens (about 1 neuron) per receipt.
-- **Format key.** `merchantKey()` is a pure function in `src/agent/`, with unit tests: NFKC, lowercase, drop a trailing parenthesised part (`Kopitiam (Bedok)`), keep only Unicode letters, digits and spaces, drop words that are all digits or start with `#`, drop a trailing company suffix (`pte ltd`, `ltd`, `sdn bhd`, `inc`, `llc`, `co`), collapse spaces, cap at 80 characters. The format is `(merchant_key, mime_type, currency, label_signature)`, where `label_signature` is the SHA-256 hex of the sorted, de-duplicated `amounts_seen` labels after `normaliseLabel()` (NFKC, lowercase, letters and spaces only, collapsed, max 40). It is always computed from the model's extraction, because that is what the next receipt will produce. An empty merchant key, or no `amounts_seen`, gives no format: nothing is learned or applied. If L4b's counts show that one layout produces many signatures, the signature is dropped from the key.
-- **Correction kinds.** `classifyCorrection(raw, saved)` is a pure function in `src/agent/`, with unit tests. It compares the model's extraction with the saved entry and returns zero or more kinds, each with optional evidence:
+- The schema gains `amounts_seen: z.array(z.object({ label: z.string().max(40), amount: z.number() })).max(12)`. The prompt gains one rule: list every summary line printed below the items (subtotal, discount, voucher, service charge, tax, rounding, total, paid, change) with its label and amount as printed; never item lines.
+- Normalisation: missing becomes `[]`, labels are trimmed and capped at 40 characters, entries past 12 are dropped. It never fails an extraction.
+- A `PROMPT_VERSION` constant in `src/agent/` is stored in `receipts.prompt_version`, so L1 can compare prompt versions.
+- Re-run the eval: `amounts_seen` must not lower accuracy. It adds a few dozen output tokens, about 1 neuron per receipt.
 
-| Kind | When | Evidence | Fix applied to a later receipt |
+**Format.** A receipt's format is `(merchant_key, mime_type, currency, label_signature)`, computed from the model's extraction, because that is what the next receipt of the format will produce:
+
+- `merchantKey()`, a pure function in `src/agent/` with unit tests: NFKC, lowercase, drop a trailing parenthesised part (`Kopitiam (Bedok)`), keep only Unicode letters, digits and spaces, drop words that are all digits or start with `#`, drop a trailing company suffix (`pte ltd`, `ltd`, `sdn bhd`, `inc`, `llc`, `co`), collapse spaces, cap at 80 characters.
+- `label_signature`: SHA-256 hex of the sorted, de-duplicated `amounts_seen` labels after `normaliseLabel()` (NFKC, lowercase, letters and spaces only, collapsed, max 40). It separates layouts that share a merchant name. If L2b's counts show one layout producing many signatures, it is dropped from the format.
+- An empty merchant key or empty `amounts_seen` means no format: nothing is learned or applied.
+
+**Correction kinds.** `classifyCorrection(raw, saved)`, a pure function in `src/agent/` with unit tests, compares the model's extraction with the saved entry (amounts in minor units) and returns zero or more kinds:
+
+| Kind | Detected when | Evidence | Fix on a later receipt |
 | --- | --- | --- | --- |
 | `date_day_month_swapped` | saved date is the extracted date with day and month swapped | none | swap day and month, if the result is a valid date |
 | `total_wrong_line` | saved total equals an `amounts_seen` amount other than the extracted total | that line's normalised label | the amount on the line with that label |
@@ -464,8 +476,9 @@ The format is only known after the model has read the receipt, so a rule cannot 
 | `total_tax_removed` | saved total = extracted total − extracted tax | none | total − tax |
 | `currency_wrong` | only the currency differs | the saved ISO code | that currency |
 
-  Any other change to date, total, tax or currency counts as `other` in the report and never becomes a rule. Merchant, category, time, payment method, notes and line-item edits teach nothing. Amounts are compared in minor units.
-- **Tables.** Shared rules and the corrections behind them, one migration with L4b:
+Any other change to date, total, tax or currency is counted as `other` and never becomes a rule. Merchant, category, time, payment method, notes and line-item edits teach nothing.
+
+**Data.** One additive migration with L2b (`receipts.prompt_version` ships earlier, with L2a):
 
 ```sql
 CREATE TABLE format_rules (
@@ -474,10 +487,10 @@ CREATE TABLE format_rules (
   mime_type       TEXT NOT NULL,
   currency        TEXT NOT NULL,
   label_signature TEXT NOT NULL,
-  kind            TEXT NOT NULL,            -- a correction kind above
-  evidence        TEXT,                     -- normalised label or ISO code; NULL for kinds without evidence
-  disabled_at     TEXT,                     -- set when contributions conflict or the rule is rejected twice
-  approved_at     TEXT,                     -- set by the operator by hand: active with one contributing user
+  kind            TEXT NOT NULL,            -- a correction kind
+  evidence        TEXT NOT NULL,            -- normalised label or ISO code; '' for kinds without evidence
+  approved_at     TEXT,                     -- set by the operator by hand
+  disabled_at     TEXT,                     -- set when users disagree or reject the fix
   created_at      TEXT NOT NULL,
   UNIQUE (merchant_key, mime_type, currency, label_signature, kind, evidence)
 );
@@ -489,26 +502,61 @@ CREATE TABLE format_rule_contributions (
   created_at  TEXT NOT NULL,
   PRIMARY KEY (rule_id, receipt_id)
 );
-ALTER TABLE receipts ADD COLUMN prompt_version TEXT;     -- L4a
-ALTER TABLE receipts ADD COLUMN applied_rule_ids TEXT;   -- JSON array; NULL if none applied
+ALTER TABLE receipts ADD COLUMN prompt_version TEXT;     -- L2a
+ALTER TABLE receipts ADD COLUMN applied_rule_ids TEXT;   -- L2b; JSON array, NULL if none applied
 ```
 
-  `evidence` is part of the unique key, so a different label for the same format and kind is a different rule. SQLite treats NULLs as distinct in `UNIQUE`, so kinds without evidence store `''` instead of NULL.
-- **Learning (L4b).** After a successful reviewed save of an entry with a receipt, `source` `ai` or `ai_edited`, and a `raw_extraction` that is not a partial `invalid_output` one (`PATCH /api/ledger/:id`), on the save that first sets `reviewed_at` only, so each receipt contributes once, run `classifyCorrection` and upsert a rule and a `correction` contribution for each kind. If the receipt had rules applied, record `confirmed` for each one whose fixed value was kept and `rejected` for each one whose field the user changed. The writes run after the save's batch, best effort: a failure is logged (receipt ID and error code only) and never fails the save. L4b learns and reports but applies nothing, so its counts can be checked before L4c.
-- **Active rules.** A rule is active when it is not disabled and either at least 2 distinct users (`FORMAT_RULE_MIN_USERS`) have a `correction` or `confirmed` contribution, or the operator set `approved_at`. Distinct users are counted at read time, so a deleted account's contributions leave the quorum at once. A rule is disabled when another active-or-candidate rule for the same format and field has contributions from at least as many users (the corrections disagree), or when it has 2 `rejected` contributions (`FORMAT_RULE_MAX_REJECTIONS`). Re-enabling is by hand. The daily cron deletes rules with no contributions left, at most 100 per run.
-- **Applying (L4c).** In the queue consumer, after post-validation and before the ledger insert, read the active rules for the receipt's format (one indexed D1 read). For each, compute the fix from the table above, using only this receipt's own extraction; skip it if it cannot be computed (no line with that label, invalid swapped date) or if it would leave the total negative. Apply at most one rule per field. Each applied rule sets the entry's value, adds `format_rule_applied` to the review reasons and its ID to `receipts.applied_rule_ids`. The receipt is always `needs_review`: a shared rule never changes a value silently. `raw_extraction` stays the model's output, so L1 keeps measuring the model.
-- **Safety.** A rule holds only a kind and a short normalised label or currency code from a fixed set, never free text, amounts or dates, so no user's receipt content reaches another user. The fixed value always comes from the receipt being processed, so a bad rule can at worst pre-fill another printed amount on a receipt that goes to review anyway. Rules need 2 distinct users or the operator's approval, and two rejections disable them. Rules and contributions are never shown to other users; the editor says only "Adjusted using a known fix for this receipt format. Check it against the receipt." on each changed field (the detail DTO gains the changed field names). `merchant_key` is personal data like ledger rows: deleted with the last contribution, never logged. Ask for the hosted privacy policy to say that corrections improve extraction for all users.
-- **Operator.** A read-only `worker/scripts/format-rules.sql` lists candidate and active rules with distinct-user, confirmed and rejected counts, for approval by hand (`UPDATE format_rules SET approved_at = ...`), run like the L1 report. Its output contains merchant keys, so unlike L1 it is not pasted into docs. A format that keeps failing with its rule applied, or whose corrections are `other`, is turned into an eval case from the operator's own receipts and fixed for everyone in the prompt or in code.
-- **L1 after L4.** The report splits field edit rates by `prompt_version` and by whether `applied_rule_ids` is set, and counts `format_rule_applied` like other reasons, so it shows whether rules help and whether a prompt change did.
-- **Later: per-user rules.** A nullable `format_rules.user_id` makes a rule private to one user; such a rule is active from that user's own 2 corrections and overrides the shared rule for the same format and field. Not planned until shared rules have run for a while.
+**L2b: learning.**
 
-**Build order.** L1 (done), then L4a, L4b, L4c, each merged and checked before the next. L3 only if L1 shows the case for it.
+- Runs on the save that first sets `reviewed_at` on an entry with a receipt, `source` `ai` or `ai_edited`, and a complete `raw_extraction` (not a partial `invalid_output` one). Each receipt therefore contributes once.
+- For each kind `classifyCorrection` returns, upsert the rule and add a `correction` contribution.
+- If rules were applied to the receipt (L2c), add `confirmed` for each whose fixed value the user kept, and `rejected` for each whose field the user changed.
+- The writes run after the save's batch, best effort: a failure is logged (receipt ID and error code only) and never fails the save.
+- L2b applies nothing, so its counts can be checked (`worker/scripts/format-rules.sql`, below) before L2c.
 
-**Migrations.** Additive: L4a adds `receipts.prompt_version`; L4b adds `format_rules`, `format_rule_contributions` and `receipts.applied_rule_ids`.
+**When a rule is active.**
 
-**Cost.** About 1 neuron per receipt for `amounts_seen`; no other AI calls. L4c adds one indexed read in the consumer; L4b a few writes per reviewed save. D1's free daily reads and writes leave ample room at the beta's 5 users.
+- **Active:** at least 2 distinct users (`FORMAT_RULE_MIN_USERS`) have a `correction` or `confirmed` contribution, or the operator has set `approved_at`. Users are counted when the rule is read, so a deleted account leaves the count at once.
+- **Disabled** (`disabled_at` set): when users disagree, meaning another rule for the same format and field has at least as many contributing users, or after 2 `rejected` contributions (`FORMAT_RULE_MAX_REJECTIONS`). Re-enabling is by hand.
+- The daily cron deletes rules with no contributions left, at most 100 per run.
 
-**Open questions.** Whether 2 users and 2 rejections are right: set from L4b's counts. Whether the label signature is stable enough to be in the key. Whether a rule confirmed many times should later skip review (that would be L3 applied to `format_rule_applied`, a hard reason today).
+**L2c: applying.**
+
+- In the queue consumer, after post-validation and before the ledger insert, read the active rules for the receipt's format (one indexed D1 read).
+- For each rule, compute the fix from the table above using only this receipt's extraction. Skip it if it cannot be computed (no line with that label, an invalid swapped date) or would make the total negative. At most one rule per field.
+- Each applied rule sets the entry's value, adds the review reason `format_rule_applied` and adds its ID to `receipts.applied_rule_ids`. The receipt always goes to `needs_review`: a rule never changes a value without the user seeing it.
+- `raw_extraction` stays the model's output, so L1 keeps measuring the model.
+- The editor shows "Adjusted using a known fix for this receipt format. Check it against the receipt." on each changed field; the detail DTO gains the changed field names.
+
+**Safety and privacy.**
+
+- A rule holds only a kind and a short normalised label or currency code, never free text, amounts or dates, so no user's receipt content reaches another user.
+- The fixed value always comes from the receipt being processed, so a bad rule can at worst pre-fill another printed amount on a receipt that goes to review anyway.
+- A rule needs 2 distinct users or the operator's approval, and 2 rejections disable it, so one user cannot steer other users' receipts.
+- Users never see rules or who contributed to them. `merchant_key` is personal data like ledger rows: deleted with the last contribution, never logged.
+- Ask for the hosted privacy policy to say that corrections improve extraction for all users.
+
+**Operator.** A read-only `worker/scripts/format-rules.sql` lists rules with their distinct-user, confirmed and rejected counts, run like the L1 report. Its output contains merchant keys, so unlike L1's it is not pasted into docs. The operator approves a rule by hand (`UPDATE format_rules SET approved_at = ...`), which matters while the beta has few users. A format that keeps failing with its rule applied, or whose corrections are all `other`, becomes an eval case from the operator's own receipts and is fixed for everyone in the prompt or in code.
+
+**Later: per-user rules.** A nullable `format_rules.user_id` would make a rule private to one user, active from that user's own 2 corrections and overriding the shared rule for the same format and field. Not planned until shared rules have run for a while.
+
+**Cost.** About 1 neuron per receipt for `amounts_seen`, and no other AI calls. One indexed read per receipt in the consumer and a few writes per reviewed save; D1's free daily allowance leaves ample room at the beta's 5 users.
+
+#### L3: quieter checks
+
+Build only if L1 shows a soft review reason that was unnecessary in at least 70% of at least 20 reviewed receipts.
+
+- **Soft reasons** can be suppressed: `total_unverified`, `line_items_mismatch` (only when the receipt has no `total_*` reason, so the total itself was verified) and `low_confidence`. **Hard reasons** never are: `total_mismatch`, `total_is_subtotal`, `invalid_date`, `date_out_of_range`, `invalid_currency`, `repaired`, `format_rule_applied`.
+- **Learning.** Streaks are kept per user and format (L2's format); the table is designed when L3 is decided. On a reviewed save of a receipt with review reasons: when total, date and currency equal `raw_extraction`, add 1 to each of its soft reasons' streaks; when any of them differs, reset every reason it had to 0. A later save that changes total, date or currency on an entry whose receipt has `suppressed_reasons` also resets them, so one missed error ends the suppression.
+- **Applying.** Drop each soft reason whose streak is at least 3 (constant). If no reasons remain, the receipt is `done`. Dropped reasons go in a new nullable `receipts.suppressed_reasons`; `review_reasons` keeps only those that still apply.
+- This changes the routing rule in "Post-validation rules": a failed soft check no longer always forces `needs_review` for a user's known formats. AGENTS.md's hard constraint on post-validation is updated when L3 is decided.
+
+#### Open questions
+
+- Whether 2 users and 2 rejections are the right thresholds for L2: set from L2b's counts.
+- Whether `label_signature` is stable enough to stay in the format.
+- Whether a rule confirmed many times should eventually skip review. That would mean suppressing `format_rule_applied`, which L3 treats as a hard reason today.
+- Whether a streak of 3 is right for L3: set from L1's numbers.
 
 ### Manual and recurring entries (December 8, 2026)
 
