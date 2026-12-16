@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessPolicy } from "../src/auth/access-policy";
 import { decryptToken, deletedAccountHash, encryptToken, signValue } from "../src/auth/crypto";
 import { createSession, SESSION_COOKIE, validateSession } from "../src/auth/session";
-import { aiUsage, blockedEmails, categories, deletedAccounts, formatRuleContributions, formatRules, ledgerEntries, receipts, recurringExpenses, sessions, usageEvents, users } from "../src/db/schema";
+import { aiUsage, blockedEmails, categories, deletedAccounts, formatRuleContributions, reviewReasonStreaks, formatRules, ledgerEntries, receipts, recurringExpenses, sessions, usageEvents, users } from "../src/db/schema";
 import { cacheAccessToken, clearAccessTokenCache, withDrive } from "../src/drive/access";
 import type { Bindings } from "../src/env";
 import worker from "../src/index";
@@ -60,6 +60,7 @@ async function fill(userId: string, mark: string) {
   await db().insert(formatRules).values({ id: ownRule, merchantKey: `shop ${mark}`, mimeType: "image/png", currency: "SGD", kind: "total_wrong_line", evidence: "nett total", createdAt: stamp });
   await db().insert(formatRules).values({ id: "shared-rule", merchantKey: "kopitiam", mimeType: "image/png", currency: "SGD", kind: "total_tax_added", evidence: "", createdAt: stamp }).onConflictDoNothing();
   await db().insert(formatRuleContributions).values([ownRule, "shared-rule"].map((ruleId) => ({ ruleId, receiptId, userId, isOwner: false, outcome: "correction" as const, createdAt: stamp })));
+  await db().insert(reviewReasonStreaks).values({ userId, merchantKey: `shop ${mark}`, mimeType: "image/png", currency: "SGD", reason: "total_unverified", streak: 2, updatedAt: stamp });
   await db().insert(usageEvents).values([
     { id: crypto.randomUUID(), userId, receiptId, kind: "upload", day: "2026-12-01", createdAt: stamp },
     { id: crypto.randomUUID(), userId, receiptId: null, kind: "retry", day: "2026-12-01", createdAt: stamp },
