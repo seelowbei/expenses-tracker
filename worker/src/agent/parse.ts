@@ -164,15 +164,41 @@ function normalize(raw: unknown): unknown {
   o.txn_time = normalizeTime(o.txn_time);
   if (typeof o.merchant === "string") o.merchant = o.merchant.trim();
   if (Array.isArray(o.line_items)) {
-    o.line_items = o.line_items.map((li) => {
+    const items = o.line_items.map((li) => {
       if (typeof li !== "object" || li === null) return li;
       const { description, amount } = li as { description?: unknown; amount?: unknown };
       const n = toNumber(amount);
       const discount = typeof n === "number" && n > 0 && typeof description === "string" && DISCOUNT_ITEM.test(description) && !PRICE_IN_TEXT.test(description);
       return { ...li, amount: discount ? -n : n };
     });
+    o.line_items = dropDoubleCountedDiscounts(items, o.total, o.tax);
   }
   return o;
+}
+
+const sameAmount = (a: number, b: number) => Math.abs(a - b) < 0.005;
+
+/**
+ * Some layouts print item prices after their deals and then a summary of the savings ("Savings from
+ * deals -$0.69", Kopitiam digital receipts). The model lists that summary as a negative item, so the
+ * discount counts twice. When the items do not add up to the total (or total - tax) but the positive
+ * items alone do, the negative lines repeat discounts already in the prices: drop them. Never changes
+ * the total, and leaves items that already add up (a real discount line) alone.
+ */
+export function dropDoubleCountedDiscounts(items: unknown[], total: unknown, tax: unknown): unknown[] {
+  if (typeof total !== "number" || (tax !== null && typeof tax !== "number")) return items;
+  const amounts: number[] = [];
+  for (const li of items) {
+    const amount = typeof li === "object" && li !== null ? (li as { amount?: unknown }).amount : undefined;
+    if (typeof amount !== "number" || !Number.isFinite(amount)) return items;
+    amounts.push(amount);
+  }
+  const targets = tax === null ? [total] : [total, total - tax];
+  const matches = (sum: number) => targets.some((t) => sameAmount(sum, t));
+  const positive = amounts.filter((a) => a > 0).reduce((s, a) => s + a, 0);
+  const hasNegative = amounts.some((a) => a < 0);
+  if (!hasNegative || positive === 0 || matches(amounts.reduce((s, a) => s + a, 0)) || !matches(positive)) return items;
+  return items.filter((_, i) => amounts[i]! >= 0);
 }
 
 export function parseExtraction(reply: unknown): ParseResult {
