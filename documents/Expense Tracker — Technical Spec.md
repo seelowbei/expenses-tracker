@@ -462,7 +462,7 @@ Built in three parts: **L2a** changes the extraction, **L2b** learns rules witho
 - The schema gains `amounts_seen: z.array(z.object({ label: z.string().max(40), amount: z.number() })).max(12)`. The prompt gains one rule: list every summary line printed below the items (subtotal, discount, voucher, service charge, tax, rounding, total, paid, change) with its label and amount as printed; never item lines.
 - Normalisation: missing becomes `[]`, labels are trimmed and capped at 40 characters, entries past 12 are dropped. It never fails an extraction.
 - A `PROMPT_VERSION` constant in `src/agent/` is stored in `receipts.prompt_version`, so L1 can compare prompt versions.
-- Re-run the eval: `amounts_seen` must not lower accuracy. It adds a few dozen output tokens, about 1 neuron per receipt.
+- Re-run the eval: `amounts_seen` must not lower accuracy. Dec 16, 2026 run on the 12-receipt set: total and date 100%, no field worse than the run before it, no repair calls; every receipt returned `amounts_seen` (2–8 lines). Output grew from about 169 to 244 tokens per receipt, so neurons rose from about 14.4 to 17.2 per receipt (about 580 receipts a day on the free cap). Some entries are not money lines (item counts such as `TOTAL QTY`, card lines such as `VISA`); L2b's counts show whether that matters before the prompt is tightened.
 
 **Format.** A receipt's format is `(merchant_key, mime_type, currency)`, computed from the model's extraction, because that is what the next receipt of the format will produce:
 
@@ -556,7 +556,7 @@ ALTER TABLE receipts ADD COLUMN applied_rule_ids TEXT;   -- L2b; JSON array, NUL
 
 **Operator.** A read-only `worker/scripts/format-rules.sql` lists rules with their distinct-user, confirmed and rejected counts, run like the L1 report. Its output contains merchant keys, so unlike L1's it is not pasted into docs. The operator approves a rule by hand (`UPDATE format_rules SET approved_at = ...`), which matters while the beta has few users. A format that keeps failing with its rule applied, or whose corrections are all `other`, becomes an eval case from the operator's own receipts and is fixed for everyone in the prompt or in code.
 
-**Cost.** About 1 neuron per receipt for `amounts_seen`, and no other AI calls. One indexed read per receipt in the consumer (two with L3) and a few writes per reviewed save; D1's free daily allowance leaves ample room at the beta's 5 users.
+**Cost.** About 3 neurons per receipt for `amounts_seen` (measured, L2a), and no other AI calls. One indexed read per receipt in the consumer (two with L3) and a few writes per reviewed save; D1's free daily allowance leaves ample room at the beta's 5 users.
 
 #### L3: quieter checks
 
