@@ -247,7 +247,8 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
         {hasReceipt && <div className={`${pane === "receipt" ? "block" : "hidden"} h-full min-h-0 min-w-0 border-slate-200 lg:block lg:border-r dark:border-slate-700`}>
           <ReceiptPreview receiptId={receiptId} driveLink={driveLink} />
         </div>}
-        <div ref={detailsPane} className={`${pane === "details" || !hasReceipt ? "block" : "hidden"} mx-auto h-full min-h-0 w-full min-w-0 space-y-5 overflow-y-auto p-4 sm:p-6 lg:block ${hasReceipt ? "" : "max-w-2xl"}`}>
+        <div ref={detailsPane} className={`${pane === "details" || !hasReceipt ? "block" : "hidden"} h-full min-h-0 w-full min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:block`}>
+          <div className={`mx-auto space-y-5 ${hasReceipt ? "" : "max-w-2xl"}`}>
           <div>
             <h3 className="font-semibold">Expense details</h3>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{creatingManual ? "For spending without a receipt, such as cash or a bank deduction." : base && !hasReceipt ? (base.source === "recurring" ? "Posted by a recurring rule. Change this month's values if your bank statement differs." : "This expense has no receipt.") : base ? "Check these values against the receipt. You can confirm them without making changes." : review?.receipt.status === "failed" ? "This receipt couldn't be read. Enter its details to add this expense to your ledger." : "Some fields could not be read. Complete the required details to add this expense to your ledger."}</p>
@@ -292,6 +293,7 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
               I checked the total, tax and every line-item amount in {form.currency}. No currency conversion is applied.
             </label>}
           </fieldset>
+          </div>
         </div>
       </div>
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:px-6 dark:border-slate-700 dark:bg-slate-900">
