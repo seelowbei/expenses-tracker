@@ -6,7 +6,7 @@ import { AccountMenu } from "./account/AccountMenu";
 import { DeleteAccountDialog } from "./account/DeleteAccountDialog";
 import { DeletedNotice } from "./account/DeletedNotice";
 import type { DeletionResult } from "./account/deletion";
-import { ApiError, getMe, listReceipts, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
+import { ApiError, getMe, listRecentReceipts, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
 import { BusyBanner, useServiceBusy } from "./BusyBanner";
 import { ContactLink, LegalLinks, SignInNotice } from "./Legal";
 import { prepareFile, PrepareError } from "./prepare";
@@ -157,7 +157,7 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
   const lastChange = useRef({ sig: "", at: 0 });
   const receipts = useQuery({
     queryKey: ["receipts", me.email],
-    queryFn: ({ signal }) => listReceipts(signal),
+    queryFn: ({ signal }) => listRecentReceipts(signal),
     refetchInterval: (q) => {
       const data = q.state.data;
       if (!data) return false;
@@ -293,11 +293,10 @@ function UploadCard({ me, input, uploads, onFiles, onSendAgain }: {
 }
 
 const RECENT_COUNT = 4;
-const RECENT_MAX = 10;
 
 function RecentReceipts({ receipts, account, onEntered }: { receipts: UseQueryResult<ReceiptListItem[]>; account: string; onEntered: () => void }) {
   const [expanded, setExpanded] = useState(false);
-  const data = receipts.data?.slice(0, RECENT_MAX);
+  const data = receipts.data;
   const working = data?.filter(isWorking).length ?? 0;
   const waiting = data?.filter((r) => r.status === "queued" && r.retryAfter).length ?? 0;
   const failed = data?.filter((r) => r.status === "failed").length ?? 0;

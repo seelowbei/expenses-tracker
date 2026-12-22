@@ -48,7 +48,8 @@ export const getMe = () => nullIfSignedOut(call<Me>("/api/me"));
 
 export const getLegal = (signal?: AbortSignal) => call<LegalDto>("/api/legal", { signal });
 
-export const listReceipts = (signal?: AbortSignal) => call<ReceiptPage>("/api/receipts", { signal }).then((r) => r.receipts);
+const RECENT_RECEIPTS = 10;
+export const listRecentReceipts = (signal?: AbortSignal) => call<ReceiptPage>(`/api/receipts?limit=${RECENT_RECEIPTS}`, { signal }).then((r) => r.receipts);
 
 export const listCategories = (signal?: AbortSignal) =>
   call<{ categories: CategoryDto[] }>("/api/categories", { signal }).then((r) => r.categories);
