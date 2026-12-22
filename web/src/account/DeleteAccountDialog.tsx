@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { deleteAccount, getMe, type Me } from "../api";
 import { downloadLedgerCsv } from "../ledger/export";
 import { exportErrorMessage } from "../ledger/export-error";
 import { localDate, presetRange } from "../ledger/format";
-import { AlertIcon, DownloadIcon, ExternalIcon } from "../ledger/icons";
+import { DownloadIcon, ExternalIcon } from "../ledger/icons";
+import { Modal } from "../Modal";
 import { clearSession } from "../query-client";
 import { isSignedOut } from "../session-notice";
 import { ACCOUNT_BUTTON_ID } from "./AccountMenu";
@@ -16,14 +17,9 @@ export function DeleteAccountDialog({ me, onPending, onResult, onClose }: {
   onResult: (result: DeletionResult) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    dialog.current?.showModal();
-    return () => { requestAnimationFrame(() => { if (document.activeElement === document.body) document.getElementById(ACCOUNT_BUTTON_ID)?.focus(); }); };
-  }, []);
 
   const confirmed = typed === CONFIRM_WORD;
   const remove = async () => {
@@ -36,18 +32,12 @@ export function DeleteAccountDialog({ me, onPending, onResult, onClose }: {
     if (result.kind === "failed") { setBusy(false); setError(result.message); }
   };
 
-  return <dialog ref={dialog} aria-labelledby="delete-account-title" onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}
-    // Browsers close a dialog on a second Escape even when the first was refused.
-    onClose={() => { if (busy) dialog.current?.showModal(); else onClose(); }}
-    className="m-auto max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/60 sm:p-6 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-    <div className="flex gap-3">
-      <span className="mt-0.5 text-red-700 dark:text-red-300"><AlertIcon /></span>
-      <div className="min-w-0">
-        <h2 id="delete-account-title" className="text-lg font-semibold">Delete your account?</h2>
-        <p className="muted text-sm break-words">{me.email} · This can't be undone.</p>
-      </div>
-    </div>
-    <div className="mt-4 space-y-4 text-sm">
+  return <Modal title="Delete your account?" description={`${me.email} · This can't be undone.`} danger busy={busy} onClose={onClose} fallbackFocusId={ACCOUNT_BUTTON_ID}
+    footer={(close) => <>
+      <button type="button" className="btn" disabled={busy} onClick={close}>Keep my account</button>
+      <button form="delete-account-form" className="btn btn-danger" disabled={!confirmed || busy}>{busy ? "Deleting…" : "Delete account permanently"}</button>
+    </>}>
+    <div className="space-y-4 text-sm">
       <div>
         <h3 className="font-semibold">What is deleted</h3>
         <ul className="muted mt-1 list-disc space-y-1 pl-5">
@@ -68,19 +58,15 @@ export function DeleteAccountDialog({ me, onPending, onResult, onClose }: {
         </ul>
       </div>
       <ExportSection disabled={busy} onClose={onClose} />
-      <form onSubmit={(e) => { e.preventDefault(); void remove(); }} className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+      <form id="delete-account-form" onSubmit={(e) => { e.preventDefault(); void remove(); }} className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
         <label className="block">
           Type <strong>{CONFIRM_WORD}</strong> to confirm
           <input className="field mt-1 block w-full" value={typed} disabled={busy} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
         </label>
         {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn" disabled={busy} onClick={onClose}>Keep my account</button>
-          <button type="submit" className="btn btn-danger" disabled={!confirmed || busy}>{busy ? "Deleting…" : "Delete account permanently"}</button>
-        </div>
       </form>
     </div>
-  </dialog>;
+  </Modal>;
 }
 
 function ExportSection({ disabled, onClose }: { disabled: boolean; onClose: () => void }) {
