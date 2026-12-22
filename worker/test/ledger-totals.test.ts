@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LedgerTotal } from "../src/contracts/ledger";
-import { summarizeTotals } from "../../web/src/ledger/totals";
+import { summarizeCategories, summarizeTotals } from "../../web/src/ledger/totals";
 import { formatMoney } from "../../web/src/ledger/format";
 
 const row = (category: string, month: string, currency: string, amount: number, reviews = 0): LedgerTotal => ({
@@ -49,5 +49,32 @@ describe("ledger range totals", () => {
       expect.objectContaining({ category_id: "custom-food", total_minor: 100n }),
     ]));
     expect(summarizeTotals([])).toEqual([]);
+  });
+});
+
+describe("ledger category sections", () => {
+  it("counts every month's entries and keeps currencies apart, ordered by name", () => {
+    expect(summarizeCategories([
+      { ...row("Travel", "2026-11", "USD", 700), entry_count: 2 },
+      { ...row("Food", "2026-11", "USD", 300), entry_count: 1 },
+      { ...row("Food", "2026-11", "SGD", 450, 1), entry_count: 4 },
+      { ...row("Food", "2026-10", "SGD", 50, 2), entry_count: 30 },
+    ])).toEqual([
+      { category_id: "Food", category_name: "Food", entry_count: 35, needs_review_count: 3,
+        amounts: [{ currency: "SGD", total_minor: 500n }, { currency: "USD", total_minor: 300n }] },
+      { category_id: "Travel", category_name: "Travel", entry_count: 2, needs_review_count: 0,
+        amounts: [{ currency: "USD", total_minor: 700n }] },
+    ]);
+  });
+
+  it("keeps same-name categories separate and preserves exact sums", () => {
+    const sections = summarizeCategories([
+      row("Food", "2026-11", "SGD", Number.MAX_SAFE_INTEGER),
+      row("Food", "2026-10", "SGD", 2),
+      { ...row("custom-food", "2026-11", "SGD", 100), category_name: "Food" },
+    ]);
+    expect(sections.map((s) => s.category_id).sort()).toEqual(["Food", "custom-food"]);
+    expect(sections.find((s) => s.category_id === "Food")!.amounts[0]!.total_minor).toBe(9007199254740993n);
+    expect(summarizeCategories([])).toEqual([]);
   });
 });
