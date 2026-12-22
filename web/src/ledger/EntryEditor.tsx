@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { LedgerDetail } from "../../../worker/src/contracts/ledger";
 import type { CategoryDto } from "../../../worker/src/contracts/categories";
 import { ApiError, createCategory, createLedgerEntry, deleteLedgerEntry, getLedgerEntry, getReceiptDetail, createReceiptReview, listCategories, patchLedgerEntry } from "../api";
+import { ConfirmDialog, Modal } from "../Modal";
 import { clearSession } from "../query-client";
 import { isServiceBusy } from "../service-busy";
 import { CategoryCreate } from "./CategoryCreate";
@@ -12,7 +13,7 @@ import { entryForm, formPatch, formCreate, type FormErrors } from "./form";
 import { syncRemovedEntry, syncReviewedEntry } from "./review-cache";
 import { ReceiptPreview } from "./ReceiptPreview";
 import { formatMoney } from "./format";
-import { AlertIcon, ExternalIcon, MoreIcon, TrashIcon } from "./icons";
+import { ExternalIcon, MoreIcon, TrashIcon } from "./icons";
 
 const menuItem = "flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-left text-sm hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none disabled:opacity-50 sm:min-h-9 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800";
 
@@ -22,8 +23,7 @@ type EditorProps = { focusTargetId?: string; account: string; onClose: () => voi
 );
 export function EntryEditor({ entry, review, manual, account, onClose, onSaved, onRemoved, focusTargetId = "ledger-heading" }: EditorProps) {
   const qc = useQueryClient();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const detailsPane = useRef<HTMLDivElement>(null);
+  const detailsTop = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<"receipt" | "details">("details");
   const active = useRef(true);
   const removed = useRef(false);
@@ -35,12 +35,12 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [checkingDelete, setCheckingDelete] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuWrap = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const keepButton = useRef<HTMLButtonElement>(null);
   const busy = reviewBusy || creatingCategory || deleting;
   const [currencyConfirmed, setCurrencyConfirmed] = useState(false);
   const [message, setMessage] = useState("");
@@ -63,27 +63,11 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
   const dirty = JSON.stringify(form) !== JSON.stringify(entryForm(initial));
   useEffect(() => {
     active.current = true;
-    const opener = document.activeElement;
-    dialog.current?.showModal();
-    return () => {
-      active.current = false; request.current?.abort();
-      // Wait for the saved row and pagination updates to finish before restoring focus.
-      requestAnimationFrame(() => {
-        if (!removed.current && opener instanceof HTMLElement && opener.isConnected && opener.tabIndex >= 0) opener.focus();
-        else document.getElementById(focusTargetId)?.focus();
-      });
-    };
+    return () => { active.current = false; request.current?.abort(); };
   }, []);
   useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-  useEffect(() => {
-    if (message) { setPane("details"); detailsPane.current?.scrollTo({ top: 0 }); }
+    if (message) { setPane("details"); detailsTop.current?.scrollIntoView({ block: "start" }); }
   }, [message]);
-  useEffect(() => { if (confirmDelete) keepButton.current?.focus(); }, [confirmDelete]);
   useEffect(() => {
     if (!menuOpen) return;
     menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
@@ -92,13 +76,8 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
     return () => document.removeEventListener("pointerdown", outside);
   }, [menuOpen]);
   const closeMenu = () => { setMenuOpen(false); requestAnimationFrame(() => menuButton.current?.focus()); };
-  const close = () => {
-    if (menuOpen) { closeMenu(); return; }
-    if (busy) return;
-    if (confirmDelete) {
-      setConfirmDelete(false);
-      requestAnimationFrame(() => menuButton.current?.focus());
-    } else if (!dirty || window.confirm("Discard your unsaved changes?")) onClose();
+  const applyLatest = (entry: LedgerDetail) => {
+    setBase(entry); setForm(entryForm(entry)); setErrors({}); setCurrencyConfirmed(false); setMustReload(false); setLatest(null); setCheckingDelete(false); setMessage("");
   };
   const addCategory = async (name: string) => {
     setCreatingCategory(true);
@@ -210,45 +189,45 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
       } else if (uncertain) { setMustReload(true); await reload(); }
     } finally { if (active.current) setBusy(false); }
   };
-  return <dialog ref={dialog} aria-labelledby="editor-title" onCancel={(e) => { e.preventDefault(); close(); }}
-    className="fixed inset-0 m-auto h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/60 lg:h-[92dvh] lg:w-[94vw] lg:max-w-7xl lg:rounded-xl lg:border lg:border-slate-200 dark:bg-slate-900 dark:text-slate-100 lg:dark:border-slate-700">
-    <form inert={confirmDelete} noValidate onSubmit={(e) => { e.preventDefault(); if (!busy && !mustReload && !confirmDelete) void save(); }} className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6 dark:border-slate-700">
-        <div className="min-w-0">
-          <h2 id="editor-title" className="text-lg font-semibold">{creatingManual ? "Add expense" : hasReceipt ? "Review expense" : "Edit expense"}</h2>
-          <p className="truncate text-sm text-slate-500 dark:text-slate-400">{creatingManual ? "No receipt needed" : `${initial.merchant || "Receipt review"} · ${initial.txn_date || "Date needed"}`}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {base && <div ref={menuWrap} className="relative" onBlur={(e) => { if (menuOpen && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false); }}>
-            <button ref={menuButton} type="button" className="btn btn-icon" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={menuOpen}
-              aria-controls={menuOpen ? "editor-menu" : undefined} disabled={busy} onClick={() => setMenuOpen((open) => !open)}><MoreIcon /></button>
-            {menuOpen && <div ref={menu} id="editor-menu" role="menu" aria-label="More actions" className="absolute right-0 top-full z-30 mt-1 w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
-              onKeyDown={(e) => {
-                if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-                e.preventDefault();
-                const items = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]")];
-                const i = items.indexOf(document.activeElement as HTMLElement);
-                items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-              }}>
-              {driveLink && <a role="menuitem" href={driveLink} target="_blank" rel="noreferrer" className={menuItem} onClick={closeMenu}><ExternalIcon />View in Drive</a>}
-              {driveLink && <div role="separator" className="my-1 border-t border-slate-200 dark:border-slate-700" />}
-              <button role="menuitem" type="button" className={`${menuItem} text-red-700 dark:text-red-300`} disabled={mustReload}
-                onClick={() => { setMenuOpen(false); setConfirmDelete(true); }}><TrashIcon />Delete expense…</button>
-            </div>}
-          </div>}
-          <button type="button" className={editorButton} disabled={busy} onClick={close}>Close</button>
-        </div>
-      </header>
+  return <Modal title={creatingManual ? "Add expense" : hasReceipt ? "Review expense" : "Edit expense"} size={hasReceipt ? "lg" : "md"}
+    description={<span className="block truncate">{creatingManual ? "No receipt needed" : `${initial.merchant || "Receipt review"} · ${initial.txn_date || "Date needed"}`}</span>}
+    busy={busy} dirty={dirty} onClose={onClose} fallbackFocusId={focusTargetId} openerRemoved={removed}
+    headerActions={base && <div ref={menuWrap} className="relative" onBlur={(e) => { if (menuOpen && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false); }}>
+      <button ref={menuButton} id="editor-more-actions" type="button" className="btn btn-icon" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={menuOpen}
+        aria-controls={menuOpen ? "editor-menu" : undefined} disabled={busy} onClick={() => setMenuOpen((open) => !open)}><MoreIcon /></button>
+      {menuOpen && <div ref={menu} id="editor-menu" role="menu" aria-label="More actions" className="absolute right-0 top-full z-30 mt-1 w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") { e.preventDefault(); closeMenu(); return; }
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          e.preventDefault();
+          const items = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]")];
+          const i = items.indexOf(document.activeElement as HTMLElement);
+          items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+        }}>
+        {driveLink && <a role="menuitem" href={driveLink} target="_blank" rel="noreferrer" className={menuItem} onClick={closeMenu}><ExternalIcon />View in Drive</a>}
+        {driveLink && <div role="separator" className="my-1 border-t border-slate-200 dark:border-slate-700" />}
+        <button role="menuitem" type="button" className={`${menuItem} text-red-700 dark:text-red-300`} disabled={mustReload}
+          onClick={() => { setMenuOpen(false); setConfirmDelete(true); }}><TrashIcon />Delete expense…</button>
+      </div>}
+    </div>}
+    footer={(close) => <>
+      <p className="muted mr-auto text-xs" role="status">{creatingCategory ? "Creating category…" : reviewBusy ? "Saving…" : creatingManual ? "Enter the details, then save" : dirty ? "You have unsaved changes" : "Ready to confirm these details"}</p>
+      <div className="flex gap-2">
+        <button type="button" className={editorButton} disabled={busy} onClick={close}>Cancel</button>
+        <button form="entry-form" className="btn btn-primary px-5" disabled={busy || mustReload || categories.isPending || categories.isError}>{reviewBusy ? "Saving…" : creatingManual ? "Save expense" : hasReceipt ? "Save review" : "Save"}</button>
+      </div>
+    </>}>
+    <form id="entry-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!busy && !mustReload && !confirmDelete) void save(); }} className={hasReceipt ? "flex h-full min-h-0 flex-col" : undefined}>
       {hasReceipt && <nav aria-label="Review views" className="grid shrink-0 grid-cols-2 border-b border-slate-200 p-2 lg:hidden dark:border-slate-700">
         {(["receipt", "details"] as const).map((view) => <button key={view} type="button" aria-pressed={pane === view}
           className={`min-h-11 rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-teal-700 ${pane === view ? "bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text-teal-200" : "text-slate-600 dark:text-slate-400"}`} onClick={() => setPane(view)}>{view === "receipt" ? "Receipt" : "Expense details"}</button>)}
       </nav>}
-      <div className={`min-h-0 flex-1 ${hasReceipt ? "lg:grid lg:grid-cols-2" : ""}`}>
+      <div className={hasReceipt ? "min-h-0 flex-1 lg:grid lg:grid-cols-2" : undefined}>
         {hasReceipt && <div className={`${pane === "receipt" ? "block" : "hidden"} h-full min-h-0 min-w-0 border-slate-200 lg:block lg:border-r dark:border-slate-700`}>
           <ReceiptPreview receiptId={receiptId} driveLink={driveLink} />
         </div>}
-        <div ref={detailsPane} className={`${pane === "details" || !hasReceipt ? "block" : "hidden"} h-full min-h-0 w-full min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:block`}>
-          <div className={`mx-auto space-y-5 ${hasReceipt ? "" : "max-w-2xl"}`}>
+        <div className={hasReceipt ? `${pane === "details" ? "block" : "hidden"} h-full min-h-0 w-full min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:block` : undefined}>
+          <div ref={detailsTop} className="scroll-mt-6 space-y-5">
           <div>
             <h3 className="font-semibold">Expense details</h3>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{creatingManual ? "For spending without a receipt, such as cash or a bank deduction." : base && !hasReceipt ? (base.source === "recurring" ? "Posted by a recurring rule. Change this month's values if your bank statement differs." : "This expense has no receipt.") : base ? "Check these values against the receipt. You can confirm them without making changes." : review?.receipt.status === "failed" ? "This receipt couldn't be read. Enter its details to add this expense to your ledger." : "Some fields could not be read. Complete the required details to add this expense to your ledger."}</p>
@@ -270,8 +249,7 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
                   setBase(latest); setCurrencyConfirmed(false); setMustReload(false); setLatest(null); setCheckingDelete(false); setMessage("Latest version loaded. Your draft is still here.");
                 }}>Keep my draft against this version</button>
                 <button type="button" className={editorButton} disabled={busy} onClick={() => {
-                  if (dirty && !window.confirm("Replace your draft with the latest saved values?")) return;
-                  setBase(latest); setForm(entryForm(latest)); setErrors({}); setCurrencyConfirmed(false); setMustReload(false); setLatest(null); setCheckingDelete(false); setMessage("");
+                  if (dirty) setConfirmReplace(true); else applyLatest(latest);
                 }}>Use latest saved values</button>
               </div>
             </> : <p>{canRetryCreate ? "The receipt is still awaiting review. Check your draft before retrying." : "Reload the saved state before retrying. Your draft will stay here."}</p>}
@@ -281,7 +259,7 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
             <button type="button" className={editorButton} disabled={busy} onClick={() => void reload()}>{busy ? "Loading…" : "Load latest saved state"}</button>
           </div>}
           {categories.isError && <p role="alert" className="text-sm">Couldn't load categories. <button type="button" className="underline" onClick={() => void categories.refetch()}>Retry categories</button></p>}
-          <fieldset disabled={busy || confirmDelete || categories.isPending || categories.isError} className="space-y-4">
+          <fieldset disabled={busy || categories.isPending || categories.isError} className="space-y-4">
             <legend className="sr-only">Expense fields</legend>
             <EntryFields form={form} errors={errors} categories={categories.data ?? []} notes={notes}
               categoryAction={<CategoryCreate onCreate={addCategory} onSessionExpired={(error) => clearSession(qc, error)} />} setForm={(next) => {
@@ -296,33 +274,14 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
           </div>
         </div>
       </div>
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:px-6 dark:border-slate-700 dark:bg-slate-900">
-          <p className="text-xs text-slate-500 dark:text-slate-400" role="status">{creatingCategory ? "Creating category…" : reviewBusy ? "Saving…" : creatingManual ? "Enter the details, then save" : dirty ? "You have unsaved changes" : "Ready to confirm these details"}</p>
-          <div className="ml-auto flex items-center gap-2">
-            <button type="button" className={editorButton} disabled={busy} onClick={close}>Cancel</button>
-            <button className="btn btn-primary px-5" disabled={busy || mustReload || categories.isPending || categories.isError}>{reviewBusy ? "Saving…" : creatingManual ? "Save expense" : hasReceipt ? "Save review" : "Save"}</button>
-          </div>
-      </footer>
     </form>
-    {confirmDelete && base && <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/50 p-4">
-      <div role="alertdialog" aria-modal="true" aria-labelledby="delete-expense-title" aria-describedby="delete-expense-effect"
-        className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-        <div className="flex gap-3">
-          <span className="mt-0.5 text-red-700 dark:text-red-300"><AlertIcon /></span>
-          <div className="min-w-0">
-            <h3 id="delete-expense-title" className="font-semibold">Delete this expense?</h3>
-            <p id="delete-expense-effect" className="mt-1 break-words text-sm text-slate-600 dark:text-slate-400">
-              {base.merchant} · {formatMoney(base.total_minor, base.currency)} will be removed from your ledger and totals.{receiptId && " The original receipt stays in Google Drive."}{dirty && " Unsaved changes will be discarded."} This can't be undone.
-            </p>
-          </div>
-        </div>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <button ref={keepButton} type="button" className={editorButton} disabled={busy} onClick={close}>Keep expense</button>
-          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void remove()}>{deleting ? "Deleting…" : "Delete permanently"}</button>
-        </div>
-      </div>
-    </div>}
-  </dialog>;
+    {confirmReplace && latest && <ConfirmDialog title="Replace your draft?" confirmLabel="Replace draft" cancelLabel="Keep my draft"
+      onConfirm={() => { setConfirmReplace(false); applyLatest(latest); }} onCancel={() => setConfirmReplace(false)}>Your unsaved changes will be replaced with the latest saved values.</ConfirmDialog>}
+    {confirmDelete && base && <ConfirmDialog title="Delete this expense?" confirmLabel={deleting ? "Deleting…" : "Delete permanently"} cancelLabel="Keep expense" busy={busy}
+      onConfirm={() => void remove()} onCancel={() => setConfirmDelete(false)} fallbackFocusId="editor-more-actions">
+      {base.merchant} · {formatMoney(base.total_minor, base.currency)} will be removed from your ledger and totals.{receiptId && " The original receipt stays in Google Drive."}{dirty && " Unsaved changes will be discarded."} This can't be undone.
+    </ConfirmDialog>}
+  </Modal>;
 }
 
 function LatestValues({ entry: e }: { entry: LedgerDetail }) {

@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { RecurringCreate, RecurringPatch } from "../../../worker/src/contracts/recurring";
 import { ApiError, createRecurring, listCategories, listRecurring, patchRecurring, type RecurringRule } from "../api";
+import { Modal } from "../Modal";
 import { clearSession } from "../query-client";
 import { isServiceBusy } from "../service-busy";
 import { CurrencySelect } from "./CurrencySelect";
@@ -70,7 +71,6 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
   rule: RecurringRule | null; account: string; defaultCurrency: string; onClose: () => void; onSaved: (notice: string) => void;
 }) {
   const qc = useQueryClient();
-  const dialog = useRef<HTMLDialogElement>(null);
   const categories = useQuery({ queryKey: ["categories", account], queryFn: ({ signal }) => listCategories(signal) });
   const initial = ruleForm(rule, defaultCurrency);
   const [form, setForm] = useState(initial);
@@ -79,17 +79,6 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
   const [busy, setBusy] = useState(false);
   const isEnded = rule !== null && rule.next_due_date === null;
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-  useEffect(() => {
-    const opener = document.activeElement;
-    dialog.current?.showModal();
-    return () => {
-      requestAnimationFrame(() => {
-        if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-        else document.getElementById("add-recurring")?.focus();
-      });
-    };
-  }, []);
-  const close = () => { if (!busy && (!dirty || window.confirm("Discard your unsaved changes?"))) onClose(); };
   const set = (change: Partial<RuleForm>) => setForm({ ...form, ...change });
 
   const save = async () => {
@@ -144,14 +133,15 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
   const err = (field: string) => errors[field] && <span id={`rule-error-${field}`} className="block text-sm text-red-700 dark:text-red-300">{errors[field]}</span>;
   const a11y = (field: string) => ({ "aria-invalid": !!errors[field], "aria-describedby": errors[field] ? `rule-error-${field}` : undefined });
   const fixed = (label: string, value: string) => <div className="space-y-1 text-sm"><span className="block">{label}</span><span className="block py-2 font-medium">{value}</span></div>;
-  return <dialog ref={dialog} aria-labelledby="rule-title" onCancel={(e) => { e.preventDefault(); close(); }}
-    className="fixed inset-0 m-auto max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-    <form noValidate onSubmit={(e) => { e.preventDefault(); if (!busy && !isEnded) void save(); }}>
-      <header className="border-b border-slate-200 px-5 py-3 dark:border-slate-700">
-        <h2 id="rule-title" className="text-lg font-semibold">{rule ? (isEnded ? "Ended recurring payment" : "Edit recurring payment") : "Add recurring payment"}</h2>
-        <p className="muted text-sm">{rule ? "Changes apply to later payments. Payments already in your ledger keep their values; edit those in the ledger." : "Payments from the first date up to today are added now; later ones on their dates."}</p>
-      </header>
-      <fieldset disabled={busy || isEnded} className="space-y-4 px-5 py-4">
+  return <Modal title={rule ? (isEnded ? "Ended recurring payment" : "Edit recurring payment") : "Add recurring payment"}
+    description={rule ? "Changes apply to later payments. Payments already in your ledger keep their values; edit those in the ledger." : "Payments from the first date up to today are added now; later ones on their dates."}
+    busy={busy} dirty={dirty} onClose={onClose} fallbackFocusId="add-recurring"
+    footer={(close) => <>
+      <button type="button" className={editorButton} disabled={busy} onClick={close}>{isEnded ? "Close" : "Cancel"}</button>
+      {!isEnded && <button form="rule-form" className="btn btn-primary px-5" disabled={busy || categories.isPending}>{busy ? "Saving…" : rule ? "Save" : "Add"}</button>}
+    </>}>
+    <form id="rule-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!busy && !isEnded) void save(); }}>
+      <fieldset disabled={busy || isEnded} className="space-y-4">
         <legend className="sr-only">Recurring payment</legend>
         {message && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{message}</p>}
         <label className="block space-y-1 text-sm">Paid to
@@ -194,10 +184,6 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
           <input {...a11y("notes")} className={editorControl} maxLength={2000} placeholder="e.g. policy number" value={form.notes} onChange={(e) => set({ notes: e.target.value })} />{err("notes")}
         </label>
       </fieldset>
-      <footer className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-700">
-        <button type="button" className={editorButton} disabled={busy} onClick={close}>{isEnded ? "Close" : "Cancel"}</button>
-        {!isEnded && <button className="btn btn-primary px-5" disabled={busy || categories.isPending}>{busy ? "Saving…" : rule ? "Save" : "Add"}</button>}
-      </footer>
     </form>
-  </dialog>;
+  </Modal>;
 }
