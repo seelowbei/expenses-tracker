@@ -154,7 +154,7 @@ export function LedgerView({ account, defaultCurrency, onReviewed }: { account: 
           {ledger.data.totals.length === 0 ? <p role="status" className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm muted dark:border-slate-700">No expenses in this range. Upload a receipt or choose another range.</p> : (
             <div className="space-y-2">
               <h3 className="sr-only">Totals for this range</h3>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {summarizeTotals(ledger.data.totals).map((group) => {
                   const cmp = comparison?.get(group.currency) ?? (comparison ? { current: 0n, previous: 0n, categories: new Map() } : null);
                   const trend = series?.get(group.currency);
