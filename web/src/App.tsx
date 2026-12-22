@@ -6,7 +6,7 @@ import { AccountMenu } from "./account/AccountMenu";
 import { DeleteAccountDialog } from "./account/DeleteAccountDialog";
 import { DeletedNotice } from "./account/DeletedNotice";
 import type { DeletionResult } from "./account/deletion";
-import { ApiError, getMe, listReceipts, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
+import { ApiError, getMe, listRecentReceipts, retryReceipt, uploadReceipt, type Me, type Receipt } from "./api";
 import { BusyBanner, useServiceBusy } from "./BusyBanner";
 import { ContactLink, LegalLinks, SignInNotice } from "./Legal";
 import { prepareFile, PrepareError } from "./prepare";
@@ -157,7 +157,7 @@ function Home({ me, onSignedOut }: { me: Me; onSignedOut: (msg: string) => void 
   const lastChange = useRef({ sig: "", at: 0 });
   const receipts = useQuery({
     queryKey: ["receipts", me.email],
-    queryFn: ({ signal }) => listReceipts(signal),
+    queryFn: ({ signal }) => listRecentReceipts(signal),
     refetchInterval: (q) => {
       const data = q.state.data;
       if (!data) return false;
@@ -322,7 +322,7 @@ function RecentReceipts({ receipts, account, onEntered }: { receipts: UseQueryRe
           </ul>
           {(data.length > RECENT_COUNT || !expanded) && (
             <button className={`link mt-2 block w-full text-center text-sm ${data.length > RECENT_COUNT ? "" : "lg:hidden"}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? "Show fewer" : <><span className="lg:hidden">Show receipts</span><span className="hidden lg:inline">Show all {data.length}</span></>}
+              {expanded ? "Show fewer" : <><span className="lg:hidden">Show receipts</span><span className="hidden lg:inline">Show last {data.length}</span></>}
             </button>
           )}
         </>
