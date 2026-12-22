@@ -48,7 +48,7 @@ export function SpendingOverTime({ currency, unit, buckets, values }: { currency
           <span className="sr-only">{rangeLabel(b.from, b.to)}: {formatMoney(values[i]!, currency)}{i === peak ? " (peak)" : ""}</span>
           <span aria-hidden="true" className={`w-full max-w-10 rounded-t ${i === peak ? "bg-teal-700 dark:bg-teal-400" : "bg-teal-200 dark:bg-teal-800"}`}
             style={{ height: `${Math.max(share(values[i]!, max), values[i]! > 0n ? 3 : 0)}%` }} />
-          <span aria-hidden="true" className={`muted w-full truncate text-center text-[10px] ${buckets.length > 8 && i % 2 ? "invisible" : ""}`}>{b.label}</span>
+          <span aria-hidden="true" className={`muted whitespace-nowrap text-[10px] ${buckets.length > 8 && i % 2 ? "invisible" : ""}`}>{b.label}</span>
         </li>)}
       </ol>
     </section>
