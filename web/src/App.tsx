@@ -293,10 +293,11 @@ function UploadCard({ me, input, uploads, onFiles, onSendAgain }: {
 }
 
 const RECENT_COUNT = 4;
+const RECENT_MAX = 10;
 
 function RecentReceipts({ receipts, account, onEntered }: { receipts: UseQueryResult<ReceiptListItem[]>; account: string; onEntered: () => void }) {
   const [expanded, setExpanded] = useState(false);
-  const data = receipts.data;
+  const data = receipts.data?.slice(0, RECENT_MAX);
   const working = data?.filter(isWorking).length ?? 0;
   const waiting = data?.filter((r) => r.status === "queued" && r.retryAfter).length ?? 0;
   const failed = data?.filter((r) => r.status === "failed").length ?? 0;
@@ -322,7 +323,7 @@ function RecentReceipts({ receipts, account, onEntered }: { receipts: UseQueryRe
           </ul>
           {(data.length > RECENT_COUNT || !expanded) && (
             <button className={`link mt-2 block w-full text-center text-sm ${data.length > RECENT_COUNT ? "" : "lg:hidden"}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? "Show fewer" : <><span className="lg:hidden">Show receipts</span><span className="hidden lg:inline">Show all {data.length}</span></>}
+              {expanded ? "Show fewer" : <><span className="lg:hidden">Show receipts</span><span className="hidden lg:inline">Show last {data.length}</span></>}
             </button>
           )}
         </>
