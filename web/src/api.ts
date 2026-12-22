@@ -59,10 +59,11 @@ export const createCategory = (name: string, signal?: AbortSignal) =>
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }), signal,
   }).then((r) => r.category);
 
-export function listLedger(filters: LedgerFilters, cursor?: string, signal?: AbortSignal) {
+export function listLedger(filters: LedgerFilters, page: { cursor?: string; limit: number }, signal?: AbortSignal) {
   const query = new URLSearchParams({ from: filters.from, to: filters.to });
   if (filters.category) query.set("category", filters.category);
-  if (cursor) query.set("cursor", cursor);
+  query.set("limit", String(page.limit));
+  if (page.cursor) query.set("cursor", page.cursor);
   return call<LedgerPage>(`/api/ledger?${query}`, { signal });
 }
 
