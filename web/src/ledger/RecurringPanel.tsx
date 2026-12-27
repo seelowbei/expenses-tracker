@@ -1,15 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { RecurringCreate, RecurringPatch } from "../../../worker/src/contracts/recurring";
-import { ApiError, createRecurring, listCategories, listRecurring, patchRecurring, type RecurringRule } from "../api";
-import { Modal } from "../Modal";
+import { ApiError, createRecurring, deleteRecurring, listCategories, listRecurring, patchRecurring, type RecurringRule } from "../api";
+import { ConfirmDialog, Modal } from "../Modal";
 import { clearSession } from "../query-client";
 import { isServiceBusy } from "../service-busy";
 import { CurrencySelect } from "./CurrencySelect";
 import { editorButton, editorControl } from "./EntryFields";
 import { decimalToMinor, minorToDecimal } from "./form";
 import { formatMoney, localDate } from "./format";
-import { PlusIcon, RepeatIcon } from "./icons";
+import { PlusIcon, RepeatIcon, TrashIcon } from "./icons";
 import { SelectControl } from "./SelectControl";
 
 const FREQUENCY_LABEL = { monthly: "Monthly", quarterly: "Every 3 months", yearly: "Yearly" } as const;
@@ -77,6 +77,8 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const removed = useRef(false);
   const isEnded = rule !== null && rule.next_due_date === null;
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const set = (change: Partial<RuleForm>) => setForm({ ...form, ...change });
@@ -120,13 +122,33 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
         const fieldErrors = Object.fromEntries(reported.map((f) => [FIELD_NAMES[f] ?? f, f === "start_date" ? "Use a date within the last 12 months." : f === "end_date" ? "The last payment can't be before the first." : "Enter a valid value."]));
         setErrors(fieldErrors);
       }
-      setMessage(code === "recurring_limit_reached" ? "You have the maximum of 20 recurring payments. End one before adding another."
+      setMessage(code === "recurring_limit_reached" ? "You have the maximum of 20 recurring payments. End or delete one before adding another."
         : code === "rule_changed" || code === "rule_ended" ? "This recurring payment changed in another tab or has ended. Close and open it again."
         : code === "invalid_body" ? "Check the highlighted fields."
-        : code === "not_found" ? "That category is no longer available. Choose another."
+        : code === "not_found" ? (rule ? "This recurring payment or its category is no longer available. Close and open it again." : "That category is no longer available. Choose another.")
         : isServiceBusy(e) ? "The service is busy, so nothing was saved. Try again later."
         : "Couldn't confirm the save. Close this and check your recurring payments before trying again.");
-      if (code === "rule_changed" || code === "rule_ended" || !(e instanceof ApiError) || e.status >= 500) void qc.invalidateQueries({ queryKey: ["recurring", account] });
+      if (code === "rule_changed" || code === "rule_ended" || code === "not_found" || !(e instanceof ApiError) || e.status >= 500) void qc.invalidateQueries({ queryKey: ["recurring", account] });
+    } finally { setBusy(false); }
+  };
+
+  const remove = async () => {
+    if (!rule || busy) return;
+    setMessage(""); setBusy(true);
+    try {
+      try { await deleteRecurring(rule.id, rule.updated_at); }
+      // Already gone: deleted in another tab, or by an earlier try whose response was lost.
+      catch (e) { if (!(e instanceof ApiError && e.code === "not_found")) throw e; }
+      removed.current = true;
+      void qc.invalidateQueries({ queryKey: ["recurring", account] });
+      onSaved(`${rule.merchant} deleted. Payments already added stay in your ledger.`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) { clearSession(qc, e); return; }
+      setConfirmDelete(false);
+      setMessage(e instanceof ApiError && e.code === "rule_changed" ? "This recurring payment changed in another tab. Close and open it again before deleting it."
+        : isServiceBusy(e) ? "The service is busy, so nothing was deleted. Try again later."
+        : "Couldn't confirm the deletion. Try again.");
+      void qc.invalidateQueries({ queryKey: ["recurring", account] });
     } finally { setBusy(false); }
   };
 
@@ -135,8 +157,9 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
   const fixed = (label: string, value: string) => <div className="space-y-1 text-sm"><span className="block">{label}</span><span className="block py-2 font-medium">{value}</span></div>;
   return <Modal title={rule ? (isEnded ? "Ended recurring payment" : "Edit recurring payment") : "Add recurring payment"}
     description={rule ? "Changes apply to later payments. Payments already in your ledger keep their values; edit those in the ledger." : "Payments from the first date up to today are added now; later ones on their dates."}
-    busy={busy} dirty={dirty} onClose={onClose} fallbackFocusId="add-recurring"
+    busy={busy} dirty={dirty} onClose={onClose} fallbackFocusId="add-recurring" openerRemoved={removed}
     footer={(close) => <>
+      {rule && <button id="delete-recurring" type="button" className={`${editorButton} mr-auto text-red-700 dark:text-red-300`} disabled={busy} onClick={() => setConfirmDelete(true)}><TrashIcon />Delete…</button>}
       <button type="button" className={editorButton} disabled={busy} onClick={close}>{isEnded ? "Close" : "Cancel"}</button>
       {!isEnded && <button form="rule-form" className="btn btn-primary px-5" disabled={busy || categories.isPending}>{busy ? "Saving…" : rule ? "Save" : "Add"}</button>}
     </>}>
@@ -174,7 +197,7 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
             <input {...a11y("end_date")} type="date" className={editorControl} value={form.end_date} onChange={(e) => set({ end_date: e.target.value })} />{err("end_date")}
           </label>
         </div>
-        <p className="muted text-xs">{rule?.next_due_date ? `Next payment ${rule.next_due_date}. ` : ""}If a month has no such day (like the 31st in April), the payment is added on its last day. To stop the payments, set a last payment date. Payments already added stay in your ledger.</p>
+        <p className="muted text-xs">{rule?.next_due_date ? `Next payment ${rule.next_due_date}. ` : ""}If a month has no such day (like the 31st in April), the payment is added on its last day. To stop the payments, set a last payment date{rule ? " or delete this recurring payment" : ""}. Payments already added stay in your ledger.</p>
         <label className="block space-y-1 text-sm">Payment method (optional)
           <SelectControl className={editorControl} value={form.payment_method} onChange={(e) => set({ payment_method: e.target.value })}>
             <option value="">Not recorded</option>{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m.replaceAll("_", " ")}</option>)}
@@ -185,5 +208,9 @@ function RuleDialog({ rule, account, defaultCurrency, onClose, onSaved }: {
         </label>
       </fieldset>
     </form>
+    {confirmDelete && rule && <ConfirmDialog title="Delete this recurring payment?" confirmLabel={busy ? "Deleting…" : "Delete"} cancelLabel="Keep it" busy={busy}
+      onConfirm={() => void remove()} onCancel={() => setConfirmDelete(false)} fallbackFocusId="delete-recurring">
+      {rule.merchant} · {formatMoney(rule.total_minor, rule.currency)} will be removed from your recurring payments{isEnded ? "" : " and no more payments will be added"}. Payments already added stay in your ledger.{dirty && " Unsaved changes will be discarded."} This can't be undone.
+    </ConfirmDialog>}
   </Modal>;
 }

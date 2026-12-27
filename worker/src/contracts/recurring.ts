@@ -17,6 +17,8 @@ export const RecurringPatch = editable.extend(LedgerDelete.shape).strict()
   .refine((v) => Object.keys(editable.shape).some((key) => key in v));
 export type RecurringPatch = z.infer<typeof RecurringPatch>;
 
+export const RecurringDelete = LedgerDelete;
+
 export interface RecurringRule {
   id: string;
   merchant: string;
