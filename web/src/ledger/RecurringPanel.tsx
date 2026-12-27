@@ -23,7 +23,7 @@ export function RecurringPanel({ account, defaultCurrency }: { account: string; 
   const active = rules.data?.filter((r) => r.next_due_date !== null) ?? [];
   const ended = rules.data?.filter((r) => r.next_due_date === null) ?? [];
   const row = (r: RecurringRule) => <li key={r.id}>
-    <button type="button" className="flex w-full items-center gap-3 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-700 dark:hover:bg-slate-800/50"
+    <button type="button" className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-700 dark:hover:bg-slate-800/50"
       onClick={() => { setEditing(r); setNotice(""); }}>
       <span className="min-w-0 flex-1 break-words">
         <span className="font-medium">{r.merchant}</span>
