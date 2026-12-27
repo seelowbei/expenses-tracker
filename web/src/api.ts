@@ -141,3 +141,5 @@ export const createRecurring = (body: RecurringCreate, signal?: AbortSignal) =>
   call<{ rule: RecurringRule; entries_posted: number }>("/api/recurring", json("POST", body, signal));
 export const patchRecurring = (id: string, patch: RecurringPatch, signal?: AbortSignal) =>
   call<{ rule: RecurringRule }>(`/api/recurring/${encodeURIComponent(id)}`, json("PATCH", patch, signal)).then((r) => r.rule);
+export const deleteRecurring = (id: string, updatedAt: string, signal?: AbortSignal) =>
+  call<void>(`/api/recurring/${encodeURIComponent(id)}`, json("DELETE", { expected_updated_at: updatedAt }, signal));
