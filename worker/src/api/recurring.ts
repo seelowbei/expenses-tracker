@@ -1,13 +1,12 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env";
-import { RecurringCreate, RecurringPatch } from "../contracts/recurring";
-import { createRule, listRules, patchRule } from "../db/recurring";
+import { RecurringCreate, RecurringDelete, RecurringPatch } from "../contracts/recurring";
+import { createRule, deleteRule, listRules, patchRule } from "../db/recurring";
 import { log } from "../lib/log";
 import { earliestStart } from "../lib/recurrence";
 import { singaporeDay } from "../lib/singapore-day";
 import { readJsonBody } from "./json-body";
 
-// Spec, "Manual and recurring entries". No delete route: posted entries keep their link to the rule.
 export const recurringRoutes = new Hono<AppEnv>();
 
 const fields = (issues: { path: PropertyKey[] }[]) => [...new Set(issues.map((i) => i.path.join(".")))];
@@ -37,4 +36,15 @@ recurringRoutes.patch("/:id", async (c) => {
   if (result === "rule_changed" || result === "rule_ended") return c.json({ error: result }, 409);
   if (result === "invalid_end_date") return c.json({ error: "invalid_body", fields: ["end_date"] }, 400);
   return c.json({ rule: result });
+});
+
+recurringRoutes.delete("/:id", async (c) => {
+  const read = await readJsonBody(c.req.raw);
+  if (!read.ok) return c.json({ error: read.error }, read.status);
+  const parsed = RecurringDelete.safeParse(read.body);
+  if (!parsed.success) return c.json({ error: "invalid_body", fields: fields(parsed.error.issues) }, 400);
+  const result = await deleteRule(c.var.db, c.var.user.id, c.req.param("id"), parsed.data.expected_updated_at);
+  if (result === "not_found") return c.json({ error: result }, 404);
+  if (result === "rule_changed") return c.json({ error: result }, 409);
+  return c.body(null, 204);
 });

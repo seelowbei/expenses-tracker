@@ -131,6 +131,14 @@ export async function patchRule(db: Db, userId: string, id: string, patch: Recur
   return await readRule(db, userId, id) ?? "not_found";
 }
 
+/** Posted entries stay: the foreign key clears their `recurring_id`. */
+export async function deleteRule(db: Db, userId: string, id: string, version: string): Promise<"deleted" | "not_found" | "rule_changed"> {
+  const owned = and(eq(rules.userId, userId), eq(rules.id, id));
+  const deleted = await db.delete(rules).where(and(owned, eq(rules.updatedAt, version))).returning({ id: rules.id });
+  if (deleted.length) return "deleted";
+  return await db.select({ id: rules.id }).from(rules).where(owned).get() ? "rule_changed" : "not_found";
+}
+
 export const DUE_RULES_PER_RUN = 50;
 
 /**

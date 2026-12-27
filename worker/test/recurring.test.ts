@@ -164,6 +164,42 @@ describe("PATCH /api/recurring/:id", () => {
   });
 });
 
+describe("DELETE /api/recurring/:id", () => {
+  it("deletes the rule, keeps its posted entries, and posts nothing more", async () => {
+    const f = await fixture();
+    const { body } = await f.create();
+    const before = await f.entries();
+    const res = await f.send("DELETE", `/api/recurring/${body.rule.id}`, { expected_updated_at: body.rule.updated_at });
+    expect(res.status).toBe(204);
+    expect(await (await f.send("GET", "/api/recurring")).json()).toEqual({ rules: [] });
+    expect(before).toHaveLength(3);
+    expect(await f.entries()).toEqual(before.map((e) => ({ ...e, recurringId: null })));
+    await postRecurring(db(), policy(), new Date("2027-01-09T00:05:00.000Z"));
+    expect(await f.entries()).toHaveLength(3);
+    expect((await f.send("DELETE", `/api/recurring/${body.rule.id}`, { expected_updated_at: body.rule.updated_at })).status).toBe(404);
+  });
+
+  it("deletes an ended rule", async () => {
+    const f = await fixture();
+    const { body } = await f.create({ start_date: "2026-01-01", end_date: "2026-02-01" });
+    expect(body.rule.next_due_date).toBeNull();
+    expect((await f.send("DELETE", `/api/recurring/${body.rule.id}`, { expected_updated_at: body.rule.updated_at })).status).toBe(204);
+  });
+
+  it("refuses a stale version, a missing version, another user and a foreign Origin", async () => {
+    const f = await fixture(); const other = await fixture("other@example.com");
+    const { body } = await f.create();
+    const path = `/api/recurring/${body.rule.id}`, version = { expected_updated_at: body.rule.updated_at };
+    const stale = await f.send("DELETE", path, { expected_updated_at: "2026-01-01T00:00:00.000Z" });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: "rule_changed" });
+    expect((await f.send("DELETE", path, {})).status).toBe(400);
+    expect((await other.send("DELETE", path, version)).status).toBe(404);
+    expect((await f.request(path, { method: "DELETE", headers: { Cookie: f.user.cookie, "Content-Type": "application/json" }, body: JSON.stringify(version) })).status).toBe(403);
+    expect(await db().select().from(recurringExpenses).where(eq(recurringExpenses.id, body.rule.id))).toHaveLength(1);
+  });
+});
+
 describe("daily cron posting", () => {
   // The cron sees every user's rules: start each test from none, so counts are this test's own.
   beforeEach(async () => {
