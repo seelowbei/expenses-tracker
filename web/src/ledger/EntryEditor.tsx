@@ -192,7 +192,8 @@ export function EntryEditor({ entry, review, manual, account, onClose, onSaved, 
   return <Modal title={creatingManual ? "Add expense" : hasReceipt ? "Review expense" : "Edit expense"} size={hasReceipt ? "lg" : "md"}
     description={<span className="block truncate">{creatingManual ? "No receipt needed" : `${initial.merchant || "Receipt review"} · ${initial.txn_date || "Date needed"}`}</span>}
     busy={busy} dirty={dirty} onClose={onClose} fallbackFocusId={focusTargetId} openerRemoved={removed}
-    headerActions={base && <div ref={menuWrap} className="relative" onBlur={(e) => { if (menuOpen && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false); }}>
+    // Safari focuses the nearest focusable ancestor of a tapped button. Without tabIndex that is the dialog, and onBlur closes the menu before the click.
+    headerActions={base && <div ref={menuWrap} tabIndex={-1} className="relative focus:outline-none" onBlur={(e) => { if (menuOpen && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false); }}>
       <button ref={menuButton} id="editor-more-actions" type="button" className="btn btn-icon" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={menuOpen}
         aria-controls={menuOpen ? "editor-menu" : undefined} disabled={busy} onClick={() => setMenuOpen((open) => !open)}><MoreIcon /></button>
       {menuOpen && <div ref={menu} id="editor-menu" role="menu" aria-label="More actions" className="absolute right-0 top-full z-30 mt-1 w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
