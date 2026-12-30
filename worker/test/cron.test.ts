@@ -11,13 +11,17 @@ import { blockEmails, d1WithQueryLimit, db, fakeQueue, seedUser } from "./helper
 const OPEN = accessPolicy({}, db());
 const NOW = new Date("2026-11-12T00:05:00.000Z");
 
-async function receipt(userId: string, set: Partial<typeof receipts.$inferInsert>) {
+function receiptValues(userId: string, set: Partial<typeof receipts.$inferInsert>) {
   const id = crypto.randomUUID();
-  await db().insert(receipts).values({
+  return {
     id, userId, driveFileId: `f-${id}`, mimeType: "image/jpeg", sizeBytes: 1, sha256: `s-${id}`,
     status: "queued", createdAt: "2026-11-11T09:00:00.000Z", ...set,
-  });
-  return id;
+  } satisfies typeof receipts.$inferInsert;
+}
+async function receipt(userId: string, set: Partial<typeof receipts.$inferInsert>) {
+  const values = receiptValues(userId, set);
+  await db().insert(receipts).values(values);
+  return values.id;
 }
 const row = (id: string) => db().select().from(receipts).where(eq(receipts.id, id)).get();
 
@@ -139,11 +143,12 @@ describe("runParkCron", () => {
 
     async function parkInterleaved(userCount: number, perUser: number): Promise<string[]> {
       await db().delete(receipts);
-      const ids: string[] = [];
       const userIds: string[] = [];
       for (let i = 0; i < userCount; i++) userIds.push((await seedUser({ email: `cron-many-${i}@example.com` })).id);
-      for (let n = 0; n < perUser; n++) for (const id of userIds) ids.push(await receipt(id, { retryAfter: DUE, error: "ai_quota" }));
-      return ids;
+      const rows = Array.from({ length: perUser }, () => userIds.map((id) => receiptValues(id, { retryAfter: DUE, error: "ai_quota" }))).flat();
+      const [first, ...rest] = rows.map((r) => db().insert(receipts).values(r));
+      if (first) await db().batch([first, ...rest]);
+      return rows.map((r) => r.id);
     }
 
     it.each([["fifty users", 50, 5, 250], ["five users and the run's maximum", 5, 210, 1000]])(
