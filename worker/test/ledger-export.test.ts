@@ -88,7 +88,10 @@ describe("ledger export", () => {
       source: "ai" as const, createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z",
     }));
     // D1 caps bound parameters per statement, so insert in small chunks.
-    for (let i = 0; i < rows.length; i += 8) await db().insert(ledgerEntries).values(rows.slice(i, i + 8));
+    const insert = (from: number) => db().insert(ledgerEntries).values(rows.slice(from, from + 8));
+    const rest = [];
+    for (let i = 8; i < rows.length; i += 8) rest.push(insert(i));
+    await db().batch([insert(0), ...rest]);
     const res = await get(user.cookie);
     expect(res.status).toBe(422);
     expect(await res.json()).toEqual({ error: "export_too_large", max_rows: EXPORT_MAX_ROWS });
