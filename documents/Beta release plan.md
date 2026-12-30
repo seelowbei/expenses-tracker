@@ -193,7 +193,7 @@ Each phase is one branch and PR; each task is one or more commits, finishing wit
 
 ### B4 — Public readiness (parallel with B2 and B3)
 
-- [x] **B4.1** Public `/privacy` and `/terms` pages, linked from sign-in (moved to the operator's site in B4.12). Cover: data stored, Workers AI and Google Drive processing, retention, deletion, D1 Time Travel (backups keep deleted data up to 7 days), the D3 hash, contact.
+- [x] **B4.1** Public `/privacy` and `/terms` pages, linked from sign-in (moved to the operator's site in B4.12). Cover: data stored, Workers AI and Google Drive processing, retention, deletion, D1 Time Travel (backups keep deleted data up to 30 days), the D3 hash, contact.
 - [x] **B4.2** Sign-in page: beta notice, limited places and daily uploads without numbers (D27), Singapore reset, AI results need checking.
 - [x] **B4.3** Neuron guard: park non-owner receipts near 9,500/day. Deleting an account removes its `ai_usage`, so this sum can read low; the existing quota error stays the backstop.
 - [x] **B4.4** "Service busy" banner for Error 1027.

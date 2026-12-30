@@ -138,9 +138,9 @@ For someone who cannot sign in, such as a blocked person. Anyone who can sign in
         + (SELECT count(*) FROM ai_usage WHERE user_id = '<id>') + (SELECT count(*) FROM usage_events WHERE user_id = '<id>') AS remaining;
    ```
 
-5. **Tell the person** what differs from deleting it in the app: Google access is *not* revoked, so they should remove the app at <https://myaccount.google.com/permissions>. Their receipt files stay in their Drive, backups keep the data for up to 7 days, and a blocked address stays in `blocked_emails`.
+5. **Tell the person** what differs from deleting it in the app: Google access is *not* revoked, so they should remove the app at <https://myaccount.google.com/permissions>. Their receipt files stay in their Drive, backups keep the data for up to 30 days, and a blocked address stays in `blocked_emails`.
 
-The same-day block on signing up again (`deleted_accounts`) is not recorded, so someone who is not blocked could reset that day's slots. Keep the id for 7 days, in case D1 has to be restored.
+The same-day block on signing up again (`deleted_accounts`) is not recorded, so someone who is not blocked could reset that day's slots. Keep the id for 30 days, in case D1 has to be restored.
 
 ### Restoring D1
 

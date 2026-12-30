@@ -54,7 +54,7 @@ export function DeleteAccountDialog({ me, onPending, onResult, onClose }: {
             {me.driveFolderLink && <>: <a href={me.driveFolderLink} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-1">Open Drive folder<ExternalIcon /></a></>}
           </li>
           <li>Until midnight Singapore time, a code that stops this Google account signing up again today. It doesn't contain your name or email</li>
-          <li>Database backups, for up to 7 days</li>
+          <li>Database backups, for up to 30 days</li>
         </ul>
       </div>
       <ExportSection disabled={busy} onClose={onClose} />
